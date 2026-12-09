@@ -3,8 +3,6 @@ pandas>=2.2,<3
 numpy>=1.26,<2.3
 pyarrow>=17,<22
 plotly>=5.18,<7
-grpcio>=1.62,<1.70
-protobuf>=4.25,<6
 google-analytics-data==0.23.3
 google-api-python-client>=2.100,<3
 google-auth>=2.23,<3
