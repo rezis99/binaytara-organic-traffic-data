@@ -5,43 +5,39 @@ and per-page daily trend on demand.
 """
 import streamlit as st
 import pandas as pd
+from plotly.subplots import make_subplots
 import plotly.graph_objects as go
-from config import BRAND_NAVY, BRAND_GREEN, BRAND_RED, BRAND_GRAY, SITE_DOMAIN
-from data.processing import join_ga4_gsc, signal_label, resample_timeseries
+from config import BRAND_NAVY, BRAND_GREEN, BRAND_GRAY, SITE_DOMAIN
+from data.processing import join_ga4_gsc, resample_timeseries, compare_page_traffic
+from data.conferences import add_event_label
 from export import to_excel_bytes, make_filename
 
-def render(dates, organic_only, section_filter, controls=None):
+MAX_ROWS = 100
+
+def render(dates, traffic, section_filter, controls=None):
     from data.ga4 import fetch_page_traffic, fetch_page_daily_ga4
     from data.gsc import fetch_gsc_page_summary, fetch_page_daily_gsc, fetch_gsc_queries_for_page
 
     controls = controls or {}
     gran = controls.get("granularity", "Daily")
+    label = controls.get("traffic_label", "Organic Search")
     cs, ce = dates["curr_start"], dates["curr_end"]
     ps, pe = dates["prev_start"], dates["prev_end"]
     show_cmp = dates.get("show_comparison", True)
 
     with st.spinner("Loading page data..."):
-        curr_pages = fetch_page_traffic(cs, ce, organic_only)
-        prev_pages = fetch_page_traffic(ps, pe, organic_only) if show_cmp else pd.DataFrame()
+        curr_pages = fetch_page_traffic(cs, ce, traffic)
+        prev_pages = fetch_page_traffic(ps, pe, traffic) if show_cmp else pd.DataFrame()
         gsc_data = fetch_gsc_page_summary(cs, ce)
 
     if curr_pages.empty:
         st.warning("No page data for this range.")
         return
 
-    table = curr_pages[["page_path","section","totalUsers","sessions"]].copy()
-    table.rename(columns={"totalUsers":"users_current","sessions":"sessions_current"}, inplace=True)
-
-    if show_cmp and not prev_pages.empty:
-        prev_agg = prev_pages[["page_path","totalUsers"]].rename(columns={"totalUsers":"users_previous"})
-        table = table.merge(prev_agg, on="page_path", how="left").fillna(0)
-        table["users_previous"] = table["users_previous"].astype(int)
-        table["users_change"] = table["users_current"] - table["users_previous"]
-        table["users_pct_change"] = table.apply(
-            lambda r: (r["users_change"]/r["users_previous"]*100) if r["users_previous"]>0 else None, axis=1)
-        table["signal"] = table.apply(lambda r: signal_label(r["users_current"], r["users_previous"]), axis=1)
-
+    # Outer join: pages that fell to 0 users this period are kept (signal "Lost").
+    table = compare_page_traffic(curr_pages, prev_pages)
     table = join_ga4_gsc(table, gsc_data)
+    table = add_event_label(table, col="event")
 
     if section_filter and "All Sections" not in section_filter:
         table = table[table["section"].isin(section_filter)]
@@ -60,28 +56,35 @@ def render(dates, organic_only, section_filter, controls=None):
                 "GSC Impressions (highest first)": ("gsc_impressions", False),
                 "GSC CTR (lowest first)": ("gsc_ctr", True)}
     col, asc = sort_map.get(sort_col, ("users_current", False))
-    if col in table.columns: table = table.sort_values(col, ascending=asc)
+    if col not in table.columns:
+        col, asc = "users_current", False
+    table = table.sort_values(col, ascending=asc)
 
-    show_cols = ["page_path","section","users_current","sessions_current"]
+    show_cols = ["page_path","section","event","users_current","sessions_current"]
     if show_cmp and "users_change" in table.columns:
         show_cols += ["users_previous","users_change","users_pct_change","signal"]
     for g in ["gsc_clicks","gsc_impressions","gsc_ctr","gsc_position"]:
         if g in table.columns: show_cols.append(g)
 
-    rename = {"page_path":"Page","section":"Section","users_current":"Users","sessions_current":"Sessions",
-              "users_previous":"Prev Users","users_change":"Change","users_pct_change":"% Change",
-              "signal":"Signal","gsc_clicks":"Clicks","gsc_impressions":"Impressions",
-              "gsc_ctr":"CTR","gsc_position":"Avg Pos"}
-    disp = table[[c for c in show_cols if c in table.columns]].head(100).rename(columns=rename)
+    rename = {"page_path":"Page","section":"Section","event":"Event","users_current":"Users",
+              "sessions_current":"Sessions","users_previous":"Prev Users","users_change":"Change",
+              "users_pct_change":"% Change","signal":"Signal","gsc_clicks":"Clicks",
+              "gsc_impressions":"Impressions","gsc_ctr":"CTR","gsc_position":"Avg Pos"}
+    full = table[[c for c in show_cols if c in table.columns]].rename(columns=rename)
+    if "CTR" in full.columns:   # stored as a fraction (0.015); shown as a percentage (1.50%)
+        full["CTR"] = pd.to_numeric(full["CTR"], errors="coerce") * 100
+    disp = full.head(MAX_ROWS)
 
     col_config = {"Page": st.column_config.TextColumn(width="large")}
     if "CTR" in disp.columns: col_config["CTR"] = st.column_config.NumberColumn(format="%.2f%%")
     if "Avg Pos" in disp.columns: col_config["Avg Pos"] = st.column_config.NumberColumn(format="%.1f")
     if "% Change" in disp.columns: col_config["% Change"] = st.column_config.NumberColumn(format="%+.0f%%")
     st.dataframe(disp, width='stretch', hide_index=True, column_config=col_config)
+    st.caption(f"Showing {len(disp):,} of {len(full):,} pages" + (" (export for all)" if len(full) > len(disp) else "")
+               + f". Users = GA4, {label}. Clicks, impressions, CTR and position = Google only. "
+               "Event marks conference pages; a drop on an Ended event page is expected.")
 
-    xlsx = to_excel_bytes(table[[c for c in show_cols if c in table.columns]].rename(columns=rename),
-                          "Pages", f"Binaytara SEO Monitor | {cs} to {ce}")
+    xlsx = to_excel_bytes(full, "Pages", f"Binaytara SEO Monitor | {cs} to {ce} | CTR in %")
     st.download_button("⬇ Export page table", data=xlsx,
                        file_name=make_filename("pages", cs, ce),
                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
@@ -96,30 +99,30 @@ def render(dates, organic_only, section_filter, controls=None):
         if selected_page and st.button("Load page trend", key="load_page_trend"):
             full_url = SITE_DOMAIN + selected_page
             with st.spinner(f"Loading trend for {selected_page[:50]}..."):
-                pg_ga = fetch_page_daily_ga4(cs, ce, selected_page, organic_only)
+                pg_ga = fetch_page_daily_ga4(cs, ce, selected_page, traffic)
                 pg_gsc = fetch_page_daily_gsc(full_url, cs, ce)
 
-            fig = go.Figure()
+            # Two stacked charts sharing the date axis (impressions are ~30x larger than
+            # clicks, so they get their own chart instead of a second y-axis).
+            fig = make_subplots(rows=2, cols=1, shared_xaxes=True, vertical_spacing=0.08,
+                                row_heights=[0.6, 0.4],
+                                subplot_titles=(f"Users ({label}) and Google clicks", "Google impressions"))
             if not pg_ga.empty:
                 rs = resample_timeseries(pg_ga.rename(columns={"totalUsers":"users"}), "date", gran, ["users"])
-                fig.add_trace(go.Scatter(x=rs["date"], y=rs["users"], name="GA4 users",
-                                         line=dict(color=BRAND_GREEN, width=2)))
+                fig.add_trace(go.Scatter(x=rs["date"], y=rs["users"], name=f"Users ({label})",
+                                         line=dict(color=BRAND_GREEN, width=2)), row=1, col=1)
             if not pg_gsc.empty:
                 rs2 = resample_timeseries(pg_gsc, "date", gran, ["clicks","impressions"])
-                fig.add_trace(go.Scatter(x=rs2["date"], y=rs2["clicks"], name="GSC clicks",
-                                         line=dict(color=BRAND_NAVY, width=2)))
-                fig.add_trace(go.Scatter(x=rs2["date"], y=rs2["impressions"], name="GSC impressions",
-                                         line=dict(color=BRAND_GRAY, width=1.5, dash="dot"), yaxis="y2"))
-            fig.update_layout(height=350, hovermode="x unified",
-                legend=dict(orientation="h", y=1.02, x=1, xanchor="right"),
-                margin=dict(l=40,r=50,t=20,b=30),
-                yaxis=dict(title="Users / Clicks"),
-                yaxis2=dict(title="Impressions", overlaying="y", side="right", showgrid=False))
+                fig.add_trace(go.Scatter(x=rs2["date"], y=rs2["clicks"], name="Google clicks",
+                                         line=dict(color=BRAND_NAVY, width=2)), row=1, col=1)
+                fig.add_trace(go.Scatter(x=rs2["date"], y=rs2["impressions"], name="Google impressions",
+                                         line=dict(color=BRAND_GRAY, width=2)), row=2, col=1)
+            fig.update_layout(height=460, hovermode="x unified",
+                legend=dict(orientation="h", y=1.08, x=1, xanchor="right"),
+                margin=dict(l=40,r=20,t=40,b=30))
             st.plotly_chart(fig, width='stretch')
-            st.caption(f"Traffic for `{selected_page}`. GA4 users = all organic engines; "
-                       "GSC clicks/impressions = Google only.")
+            st.caption(f"Traffic for `{selected_page}`.")
 
-            # Show queries for this page too
             with st.expander("View queries for this page"):
                 with st.spinner("Loading queries..."):
                     qdf = fetch_gsc_queries_for_page(full_url, cs, ce)
@@ -128,5 +131,6 @@ def render(dates, organic_only, section_filter, controls=None):
                 else:
                     st.dataframe(qdf.sort_values("clicks", ascending=False).head(30),
                                  width='stretch', hide_index=True)
+                    st.caption(f"Top 30 of {len(qdf):,} queries by clicks.")
     else:
         st.info("No pages to show with current filters.")

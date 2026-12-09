@@ -6,7 +6,7 @@ import pandas as pd
 from datetime import date, timedelta
 from config import (
     DATE_PRESETS, DATA_LAG_DAYS, DEFAULT_PRESET, BRAND_NAVY, BRAND_GREEN, BRAND_RED,
-    SECTIONS, DEFAULT_SECTION, GRANULARITY_OPTIONS, SMOOTHING_OPTIONS,
+    SECTIONS, DEFAULT_SECTION, GRANULARITY_OPTIONS, SMOOTHING_OPTIONS, CHANNEL_OPTIONS,
 )
 
 st.set_page_config(page_title="Binaytara SEO Monitor", page_icon="📊",
@@ -50,8 +50,15 @@ with st.sidebar:
         days = DATE_PRESETS[preset]
         curr_end = safe_end
         curr_start = safe_end - timedelta(days=days-1)
-        prev_end = curr_start - timedelta(days=1)
-        prev_start = prev_end - timedelta(days=days-1)
+        compare_to = st.radio("Compare with", ["Previous period", "Same period last year"],
+                              horizontal=True,
+                              help="Same period last year = 52 weeks earlier, so weekdays line up "
+                                   "(useful for seasonal pages such as conferences).")
+        if compare_to == "Same period last year":
+            prev_start, prev_end = curr_start - timedelta(weeks=52), curr_end - timedelta(weeks=52)
+        else:
+            prev_end = curr_start - timedelta(days=1)
+            prev_start = prev_end - timedelta(days=days-1)
         st.caption(f"Current: {curr_start} to {curr_end}")
         st.caption(f"Compare: {prev_start} to {prev_end}")
 
@@ -68,21 +75,17 @@ with st.sidebar:
 
     # Traffic type: multi-select from GA4 channel groups
     st.markdown("**📊 Traffic channels**")
-    CHANNEL_OPTIONS = [
-        "Organic Search", "Direct", "Referral", "Organic Social",
-        "Paid Search", "Paid Other", "Cross-network", "Email",
-        "AI Assistant", "Organic Video", "Organic Shopping", "Paid Social",
-    ]
     selected_channels = st.multiselect(
         "Show these channels", CHANNEL_OPTIONS, default=["Organic Search"],
-        help="Select one or more GA4 channel groups. 'Organic Search' = all search engines. "
-             "Check multiple to overlay them on the charts.")
+        help="GA4 channel groups. 'Organic Search' = all search engines. Every GA4 number "
+             "(users, sessions, pages, sections, countries) counts only the channels picked "
+             "here. Search Console numbers (clicks, impressions, CTR, position) are always "
+             "Google Search only.")
     if not selected_channels:
         selected_channels = ["Organic Search"]
 
-    organic_only = selected_channels == ["Organic Search"]
-    controls = {"granularity": granularity, "smoothing": smoothing,
-                "selected_channels": selected_channels}
+    # Passed to every GA4 fetch: exactly the channels picked (see data.ga4._traffic_filter).
+    traffic = tuple(selected_channels)
 
     # Build human-readable label
     if len(selected_channels) == 1:
@@ -91,6 +94,8 @@ with st.sidebar:
         traffic_label = " + ".join(selected_channels)
     else:
         traffic_label = f"{len(selected_channels)} channels"
+    controls = {"granularity": granularity, "smoothing": smoothing,
+                "selected_channels": selected_channels, "traffic_label": traffic_label}
     st.caption(f"Showing: {traffic_label}")
     st.divider()
 
@@ -115,9 +120,9 @@ with st.expander(f"📅 **Month-to-date: {mtd['month_name']}** — day {mtd['saf
         from data.gsc import fetch_gsc_daily_totals
         # GA4 users: query each range directly (dimensionless) so GA4 returns its own
         # deduplicated count — summing daily totals would double-count repeat visitors.
-        tu = fetch_users_total_ga4(mtd["this_start"], mtd["this_end"], True)
-        pu = fetch_users_total_ga4(mtd["last_mtd_start"], mtd["last_mtd_end"], True)
-        fu = fetch_users_total_ga4(mtd["last_full_start"], mtd["last_full_end"], True)
+        tu = fetch_users_total_ga4(mtd["this_start"], mtd["this_end"], traffic)
+        pu = fetch_users_total_ga4(mtd["last_mtd_start"], mtd["last_mtd_end"], traffic)
+        fu = fetch_users_total_ga4(mtd["last_full_start"], mtd["last_full_end"], traffic)
         # GSC clicks: a plain count, not a unique-person metric, so summing daily is accurate.
         mtd_gsc = fetch_gsc_daily_totals(mtd["this_start"], mtd["this_end"])
         prev_gsc = fetch_gsc_daily_totals(mtd["last_mtd_start"], mtd["last_mtd_end"])
@@ -132,7 +137,7 @@ with st.expander(f"📅 **Month-to-date: {mtd['month_name']}** — day {mtd['saf
             return f' <span style="color:{color};font-weight:600;">({d:+.0f}%)</span>'
         m1,m2,m3,m4=st.columns(4)
         with m1:
-            st.markdown("**GA4 organic users**")
+            st.markdown(f"**GA4 users ({traffic_label})**")
             st.markdown(f"This month: **{tu:,}**{_cp(tu,pu)}", unsafe_allow_html=True)
             st.markdown(f"{mtd['prev_month_name']} day {mtd['safe_day']}: {pu:,}")
         with m2:
@@ -156,37 +161,52 @@ with st.expander(f"📅 **Month-to-date: {mtd['month_name']}** — day {mtd['saf
         st.warning(f"Could not load MTD: {e}. Click Refresh to retry.")
 
 # ── Header ────────────────────────────────────────────────────────
+from utils import fmt_range, touches_gsc_issue
+from config import GSC_LOGGING_ISSUE
 scope = "All sections" if "All Sections" in section_filter else " + ".join(section_filter)
-state = (f'{traffic_label} · {granularity} · {dates["curr_start"]} to {dates["curr_end"]}'
-         f'{" vs "+dates["prev_start"]+" to "+dates["prev_end"] if show_comparison else ""} · {scope}')
 st.markdown(f'<h1 style="color:{BRAND_NAVY};font-size:1.7rem;margin-bottom:2px;">Binaytara SEO Monitor</h1>',
             unsafe_allow_html=True)
-st.markdown(f'<p style="color:#666;font-size:13px;margin-top:0;">{state}</p>', unsafe_allow_html=True)
+period_line = f'📅 <b>{fmt_range(dates["curr_start"], dates["curr_end"])}</b>'
+if show_comparison:
+    period_line += f' &nbsp;compared with&nbsp; <b>{fmt_range(dates["prev_start"], dates["prev_end"])}</b>'
+st.markdown(f'<p style="color:#333;font-size:14px;margin:0 0 2px 0;">{period_line}</p>'
+            f'<p style="color:#666;font-size:13px;margin-top:0;">Channels: {traffic_label} · '
+            f'Sections: {scope} · Charts: {granularity.lower()}</p>', unsafe_allow_html=True)
+if touches_gsc_issue(dates["curr_start"], dates["curr_end"]) or (
+        show_comparison and touches_gsc_issue(dates["prev_start"], dates["prev_end"])):
+    st.warning(f"⚠️ Part of these dates falls in Google Search Console's logging issue "
+               f"({fmt_range(*GSC_LOGGING_ISSUE)}): **impressions, CTR and average position are "
+               f"unreliable there**, so their changes may not be real. Clicks and all GA4 numbers are fine.")
 
 # ── Tabs ──────────────────────────────────────────────────────────
+# Each tab runs on its own, so an error in one tab never blanks the others.
+def _run_tab(render, *args):
+    try:
+        render(*args)
+    except Exception as e:
+        st.error(f"This tab hit an error: {e}")
+        st.caption("If it is an SSL/connection error, click Refresh data in the sidebar "
+                   "(calls are retried up to 3 times).")
+        with st.expander("Details"):
+            import traceback; st.code(traceback.format_exc())
+
 tab1,tab2,tab3,tab4,tab5 = st.tabs([
     "📈 Overview","🔎 Search Performance","📄 Pages","🧭 Keyword Deep Dive","💡 Opportunities"])
-try:
-    with tab1:
-        from tabs.overview import render as r1
-        r1(dates, organic_only, section_filter, controls)
-    with tab2:
-        from tabs.search_performance import render as r2
-        r2(dates, organic_only, section_filter, controls)
-    with tab3:
-        from tabs.pages import render as r3
-        r3(dates, organic_only, section_filter, controls)
-    with tab4:
-        from tabs.keywords import render as r4
-        r4(dates, organic_only, section_filter)
-    with tab5:
-        from tabs.opportunities import render as r5
-        r5(dates, organic_only, section_filter)
-except Exception as e:
-    st.error(f"Error: {e}")
-    st.caption("If SSL error, click Refresh (retries up to 3 times).")
-    with st.expander("Details"):
-        import traceback; st.code(traceback.format_exc())
+with tab1:
+    from tabs.overview import render as r1
+    _run_tab(r1, dates, traffic, section_filter, controls)
+with tab2:
+    from tabs.search_performance import render as r2
+    _run_tab(r2, dates, traffic, section_filter, controls)
+with tab3:
+    from tabs.pages import render as r3
+    _run_tab(r3, dates, traffic, section_filter, controls)
+with tab4:
+    from tabs.keywords import render as r4
+    _run_tab(r4, dates, traffic, section_filter)
+with tab5:
+    from tabs.opportunities import render as r5
+    _run_tab(r5, dates, traffic, section_filter, controls)
 
 # ── Export All ────────────────────────────────────────────────────
 st.divider()
@@ -215,26 +235,25 @@ if st.button("📥 Generate full export", width='stretch'):
             d1t = fetch_daily_traffic(cs,ce,False)
             if not d1t.empty: sheets["Daily Total Users"] = d1t
 
+            # Sheet 2b: Daily users for exactly the channels picked in the sidebar
+            if traffic != ("Organic Search",):
+                d1s = fetch_daily_traffic(cs,ce,traffic)
+                if not d1s.empty: sheets["Daily Users (sel channels)"] = d1s
+
             # Sheet 3: Daily GSC totals
             d2 = fetch_gsc_daily_totals(cs,ce)
             if not d2.empty: sheets["Daily GSC Totals"] = d2
 
-            # Sheet 4: Page performance with changes
-            pc = fetch_page_traffic(cs,ce,organic_only)
+            # Sheet 4: Page performance with changes (pages that fell to 0 are kept)
+            from data.processing import compare_page_traffic
+            from data.conferences import add_event_label
+            pc = fetch_page_traffic(cs,ce,traffic)
             gsc_pc = fetch_gsc_page_summary(cs,ce)
             if not pc.empty:
-                joined = join_ga4_gsc(pc, gsc_pc)
-                if show_comparison:
-                    pp = fetch_page_traffic(ps,pe,organic_only)
-                    if not pp.empty:
-                        prev_agg = pp[["page_path","totalUsers"]].rename(columns={"totalUsers":"users_previous"})
-                        joined = joined.merge(prev_agg, on="page_path", how="left").fillna(0)
-                        joined["users_previous"] = joined["users_previous"].astype(int)
-                        joined["users_change"] = joined["totalUsers"] - joined["users_previous"]
-                        joined["pct_change"] = joined.apply(
-                            lambda r: round((r["users_change"]/r["users_previous"])*100,1) if r["users_previous"]>0 else None, axis=1)
+                pp = fetch_page_traffic(ps,pe,traffic) if show_comparison else pd.DataFrame()
+                joined = add_event_label(join_ga4_gsc(compare_page_traffic(pc, pp), gsc_pc), col="event")
                 sheets["Page Performance"] = joined.sort_values(
-                    "users_change" if "users_change" in joined.columns else "totalUsers", ascending=True)
+                    "users_change" if "users_change" in joined.columns else "users_current", ascending=True)
 
             # Sheet 5: Section summary
             # Note: users per section is a sum of per-page users within that section.
@@ -253,12 +272,12 @@ if st.button("📥 Generate full export", width='stretch'):
             from config import SECTIONS
             sec_rows = []
             for s in SECTIONS:
-                sd = fetch_section_daily_ga4(cs,ce,s["prefix"],True)
+                sd = fetch_section_daily_ga4(cs,ce,s["prefix"],traffic)
                 if not sd.empty:
                     sd = sd.copy()
                     sd["section"] = s["name"]
                     sec_rows.append(sd)
-            ms = fetch_mainsite_daily_ga4(cs,ce,True)
+            ms = fetch_mainsite_daily_ga4(cs,ce,traffic)
             if not ms.empty:
                 ms = ms.copy()
                 ms["section"] = "Main Site"
@@ -289,7 +308,7 @@ if st.button("📥 Generate full export", width='stretch'):
                 sheets["Device Split"] = dev
 
             # Sheet 10: Country
-            ctr = fetch_country_traffic(cs,ce,True)
+            ctr = fetch_country_traffic(cs,ce,traffic)
             if not ctr.empty:
                 total_cu = ctr["totalUsers"].sum()
                 ctr["user_share_pct"] = (ctr["totalUsers"]/total_cu*100).round(1) if total_cu else 0
@@ -305,7 +324,7 @@ if st.button("📥 Generate full export", width='stretch'):
 
             # Sheet 11: Previous period page data (for AI comparison)
             if show_comparison:
-                pp2 = fetch_page_traffic(ps,pe,organic_only)
+                pp2 = fetch_page_traffic(ps,pe,traffic)
                 if not pp2.empty:
                     sheets["Prev Period Pages"] = pp2
 

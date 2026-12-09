@@ -36,6 +36,16 @@ Filter changes stay within 39 MB worst case. No more crashes.
   Shows this month vs same days last month, projected month-end, and last month actual.
 - **SSL retry:** All API calls retry up to 3 times on transient SSL errors.
 
+### Reference
+`docs/TECHNICAL_REFERENCE.md` explains every number, how it is calculated and how to verify
+it. Give it to anyone (or any AI) reading the dashboard or its Excel export.
+
+### Conference dates
+`data/conference_events.csv` (slug, name, start/end date, type) lets the app recognise
+conferences that have already ended, so they are never listed as optimization opportunities.
+Rebuild it from the CMS export (`conferences_prod.csv`) when new conferences are published.
+It holds event data only: never add people's names, emails or social links (this repo is public).
+
 ### Deploy
 1. Service account with GA4 Viewer (468739074) and GSC Full (sc-domain:binaytara.org).
 2. Push to GitHub, deploy on Streamlit Community Cloud, main file: `app.py`.

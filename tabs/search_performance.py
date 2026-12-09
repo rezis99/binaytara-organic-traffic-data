@@ -49,7 +49,7 @@ def render(dates, organic_only, section_filter, controls=None):
 
     if section_filter and "All Sections" not in section_filter:
         st.info("Search Performance is site-wide (query-level data has no section in GSC). "
-                "The section filter applies to the Overview and Pages tabs.")
+                "The section filter applies to the Overview, Pages and Opportunities tabs.")
 
     with st.spinner("Loading search performance data..."):
         daily_c = fetch_gsc_daily_totals(cs, ce)
@@ -77,13 +77,15 @@ def render(dates, organic_only, section_filter, controls=None):
         prev = None
 
     # ── Scorecards ──
+    def _delta(c, p):
+        if p is None: return None
+        d = c - p
+        return f"{d:+,}" + (f" ({d / p * 100:+.0f}%)" if p else "")
     c1, c2, c3, c4 = st.columns(4)
     with c1:
-        d = (cur["clicks"] - prev["clicks"]) if prev else None
-        st.metric("Clicks", f"{cur['clicks']:,}", delta=f"{d:+,}" if d is not None else None)
+        st.metric("Clicks", f"{cur['clicks']:,}", delta=_delta(cur["clicks"], prev["clicks"] if prev else None))
     with c2:
-        d = (cur["impr"] - prev["impr"]) if prev else None
-        st.metric("Impressions", f"{cur['impr']:,}", delta=f"{d:+,}" if d is not None else None)
+        st.metric("Impressions", f"{cur['impr']:,}", delta=_delta(cur["impr"], prev["impr"] if prev else None))
     with c3:
         if prev:
             st.metric("CTR", f"{cur['ctr']*100:.2f}%", delta=f"{(cur['ctr']-prev['ctr'])*100:+.2f} pts")
@@ -154,16 +156,16 @@ def render(dates, organic_only, section_filter, controls=None):
                              weighted_mean_cols=["ctr", "position"], weight_col="impressions")
     tab_a, tab_b, tab_c = st.tabs(["Clicks & impressions", "CTR", "Average position"])
     with tab_a:
-        fig = go.Figure()
+        # Two stacked charts on one date axis instead of a two-y-axis chart, which is easy to misread.
+        from plotly.subplots import make_subplots
+        fig = make_subplots(rows=2, cols=1, shared_xaxes=True, vertical_spacing=0.1,
+                            subplot_titles=("Clicks", "Impressions"))
         fig.add_trace(go.Scatter(x=rs["date"], y=rs["clicks"], name="Clicks",
-                                 line=dict(color=BRAND_NAVY, width=2)))
+                                 line=dict(color=BRAND_NAVY, width=2)), row=1, col=1)
         fig.add_trace(go.Scatter(x=rs["date"], y=rs["impressions"], name="Impressions",
-                                 line=dict(color=BRAND_GRAY, width=1.5, dash="dot"), yaxis="y2"))
-        fig.update_layout(height=340, hovermode="x unified",
-                          yaxis=dict(title="Clicks"),
-                          yaxis2=dict(title="Impressions", overlaying="y", side="right", showgrid=False),
-                          legend=dict(orientation="h", y=1.02, x=1, xanchor="right"),
-                          margin=dict(l=40, r=50, t=20, b=30))
+                                 line=dict(color=BRAND_GRAY, width=2)), row=2, col=1)
+        fig.update_layout(height=440, hovermode="x unified", showlegend=False,
+                          margin=dict(l=40, r=20, t=40, b=30))
         st.plotly_chart(fig, width='stretch')
     with tab_b:
         fig = px.line(rs, x="date", y="ctr", labels={"ctr": "CTR"})

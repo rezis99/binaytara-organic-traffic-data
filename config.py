@@ -22,6 +22,17 @@ SECTION_COLORS = {
 
 BRANDED_TERMS = ["binaytara", "binay tara", "the cancer news", "oncoblast", "ijccd", "binaytara foundation"]
 
+CHANNEL_OPTIONS = [
+    "Organic Search", "Direct", "Referral", "Organic Social",
+    "Paid Search", "Paid Other", "Cross-network", "Email",
+    "AI Assistant", "Organic Video", "Organic Shopping", "Paid Social",
+]
+
+# Google Search Console logging issue: impressions (and so CTR and average position)
+# are unreliable between these dates; clicks are fine. Comparisons that touch this
+# window get a warning. Source: conference-pages audit data guide (2026-12-02).
+GSC_LOGGING_ISSUE = ("2025-05-13", "2026-04-27")
+
 DATA_LAG_DAYS = 3
 DEFAULT_PRESET = "Last 3 months"
 DATE_PRESETS = {"Last 7 days": 7, "Last 28 days": 28, "Last 3 months": 90,
