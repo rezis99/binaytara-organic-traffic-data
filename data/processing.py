@@ -182,11 +182,39 @@ def signal_label(current: float, previous: float) -> str:
         return "🆕 New"
     if current == 0 and previous == 0:
         return "—"
+    if current == 0 and previous > 0:
+        return "❌ Lost (0 now)"
     if previous > 0 and current > previous:
         return "✓ Growing"
     if previous > 0 and current < previous * 0.85:
         return "📉 Declining"
     return "→ Stable"
+
+
+def compare_page_traffic(curr: pd.DataFrame, prev: pd.DataFrame) -> pd.DataFrame:
+    """
+    One row per page across BOTH periods (outer join), so a page that fell to
+    0 users is kept instead of silently disappearing.
+    Columns: page_path, section, users_current, sessions_current and, when `prev`
+    has rows, users_previous, users_change, users_pct_change (in percent; None
+    when the previous value is 0) and signal.
+    """
+    cur = curr[["page_path", "section", "totalUsers", "sessions"]].rename(
+        columns={"totalUsers": "users_current", "sessions": "sessions_current"})
+    if prev is None or prev.empty:
+        return cur.reset_index(drop=True)
+    p = prev[["page_path", "totalUsers"]].rename(columns={"totalUsers": "users_previous"})
+    t = cur.merge(p, on="page_path", how="outer")
+    missing = t["section"].isna()
+    t.loc[missing, "section"] = t.loc[missing, "page_path"].apply(classify_section)
+    for c in ["users_current", "sessions_current", "users_previous"]:
+        t[c] = pd.to_numeric(t[c], errors="coerce").fillna(0).astype(int)
+    t["users_change"] = t["users_current"] - t["users_previous"]
+    t["users_pct_change"] = [
+        (ch / pv * 100) if pv > 0 else None
+        for ch, pv in zip(t["users_change"], t["users_previous"])]
+    t["signal"] = [signal_label(c, p_) for c, p_ in zip(t["users_current"], t["users_previous"])]
+    return t.reset_index(drop=True)
 
 
 # ── Time-series resampling (granularity + smoothing) ──────────────

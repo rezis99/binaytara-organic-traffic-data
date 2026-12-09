@@ -43,6 +43,22 @@ def retry_on_ssl(max_retries=3, delay=2.0):
     return decorator
 
 
+# ── Date display helpers ──────────────────────────────────────────
+
+def fmt_range(start, end):
+    """'1 Sep 2026 – 29 Nov 2026' (or a single date when start == end)."""
+    s, e = date.fromisoformat(str(start)[:10]), date.fromisoformat(str(end)[:10])
+    f = lambda d: f"{d.day} {d.strftime('%b %Y')}"
+    return f(s) if s == e else f"{f(s)} – {f(e)}"
+
+
+def touches_gsc_issue(start, end):
+    """True if [start, end] overlaps Search Console's impressions logging issue."""
+    from config import GSC_LOGGING_ISSUE
+    a, b = GSC_LOGGING_ISSUE
+    return str(start)[:10] <= b and str(end)[:10] >= a
+
+
 # ── Month-to-date helpers ─────────────────────────────────────────
 
 def mtd_ranges(lag_days: int = 3):

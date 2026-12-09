@@ -35,6 +35,20 @@ def _channel_filter(channels):
         field_name="sessionDefaultChannelGroup",
         in_list_filter=Filter.InListFilter(values=list(channels))))
 
+def _traffic_filter(spec):
+    """GA4 filter for the traffic the user picked. Every fetch function's
+    `organic_only` argument accepts:
+      True  -> Organic Search only (the original behaviour)
+      False / None / () -> all channels, no filter
+      a channel name or a tuple of names -> exactly those GA4 channel groups."""
+    if spec is True:
+        return _organic_filter()
+    if not spec:
+        return None
+    if isinstance(spec, str):
+        spec = (spec,)
+    return _channel_filter(list(spec))
+
 def _path_prefix_filter(prefix):
     return FilterExpression(filter=Filter(
         field_name="pagePath",
@@ -72,7 +86,7 @@ def _run(dims, mets, start, end, dim_filter=None, limit=GA4_ROW_LIMIT):
 
 @st.cache_data(ttl=CACHE_TTL_MAIN, max_entries=CACHE_MAX_ENTRIES, show_spinner=False)
 def fetch_daily_traffic(start, end, organic_only=True):
-    filt = _organic_filter() if organic_only else None
+    filt = _traffic_filter(organic_only)
     rows = _run(["date"], ["totalUsers","sessions","newUsers","screenPageViews"], start, end, filt)
     if not rows: return pd.DataFrame(columns=["date","totalUsers","sessions","newUsers","screenPageViews"])
     df = pd.DataFrame(rows)
@@ -86,7 +100,7 @@ def fetch_daily_traffic(start, end, organic_only=True):
 
 @st.cache_data(ttl=CACHE_TTL_MAIN, max_entries=CACHE_MAX_ENTRIES, show_spinner=False)
 def fetch_page_traffic(start, end, organic_only=True):
-    filt = _organic_filter() if organic_only else None
+    filt = _traffic_filter(organic_only)
     rows = _run(["pagePath"], ["totalUsers","sessions","newUsers","engagementRate","averageSessionDuration"], start, end, filt)
     if not rows: return pd.DataFrame(columns=["page_path","section","totalUsers","sessions","newUsers","engagementRate","avgSessionDuration"])
     df = pd.DataFrame(rows)
@@ -106,7 +120,7 @@ def fetch_page_traffic(start, end, organic_only=True):
 @st.cache_data(ttl=CACHE_TTL_MAIN, max_entries=20, show_spinner=False)
 def fetch_section_daily_ga4(start, end, section_prefix, organic_only=True):
     filters = [_path_prefix_filter(section_prefix)]
-    if organic_only: filters.append(_organic_filter())
+    if _traffic_filter(organic_only) is not None: filters.append(_traffic_filter(organic_only))
     filt = _and_filters(*filters) if len(filters) > 1 else filters[0]
     rows = _run(["date"], ["totalUsers"], start, end, filt)
     if not rows: return pd.DataFrame(columns=["date","totalUsers"])
@@ -140,7 +154,7 @@ def fetch_users_total_ga4(start, end, organic_only=True):
     """True deduplicated total users for the whole [start, end] range, in one number.
     Uses a dimensionless query so GA4 computes the dedup itself (matches what
     GA4 Explore shows for the same date range and filter)."""
-    filt = _organic_filter() if organic_only else None
+    filt = _traffic_filter(organic_only)
     rows = _run([], ["totalUsers"], start, end, filt)
     if not rows: return 0
     return int(rows[0].get("totalUsers", 0))
@@ -150,7 +164,7 @@ def fetch_monthly_traffic_ga4(start, end, organic_only=True):
     """True deduplicated users PER CALENDAR MONTH via GA4's yearMonth dimension.
     NOT a resample/sum of daily totals (which would double-count repeat
     visitors across days) — each row here is GA4's own monthly dedup count."""
-    filt = _organic_filter() if organic_only else None
+    filt = _traffic_filter(organic_only)
     rows = _run(["yearMonth"], ["totalUsers"], start, end, filt)
     if not rows: return pd.DataFrame(columns=["date", "totalUsers"])
     df = pd.DataFrame(rows)
@@ -213,7 +227,7 @@ def fetch_users_total_channels(start, end, channels=(), sections=()):
 
 @st.cache_data(ttl=CACHE_TTL_MAIN, max_entries=CACHE_MAX_ENTRIES, show_spinner=False)
 def fetch_country_traffic(start, end, organic_only=True):
-    filt = _organic_filter() if organic_only else None
+    filt = _traffic_filter(organic_only)
     rows = _run(["country"], ["totalUsers","sessions"], start, end, filt)
     if not rows: return pd.DataFrame(columns=["country","totalUsers","sessions"])
     df = pd.DataFrame(rows)
@@ -228,7 +242,7 @@ def fetch_page_daily_ga4(start, end, page_path, organic_only=True):
     filters = [FilterExpression(filter=Filter(
         field_name="pagePath", string_filter=Filter.StringFilter(
             match_type=Filter.StringFilter.MatchType.EXACT, value=norm)))]
-    if organic_only: filters.append(_organic_filter())
+    if _traffic_filter(organic_only) is not None: filters.append(_traffic_filter(organic_only))
     filt = _and_filters(*filters) if len(filters) > 1 else filters[0]
     rows = _run(["date"], ["totalUsers","sessions","screenPageViews"], start, end, filt)
     if not rows: return pd.DataFrame(columns=["date","totalUsers","sessions","screenPageViews"])

@@ -134,13 +134,14 @@ def render_channel_breakdown(dates, section_filter, controls):
                       margin=dict(l=10, r=20, t=30, b=30), xaxis_title="Users")
     st.plotly_chart(fig, width='stretch')
 
-    st.caption(
-        "GA4 default channel groups. Each channel's users are GA4's deduplicated count for that "
-        "channel; someone who arrived through two channels appears in both rows, so the rows add "
-        "up to a bit more than 'Users, all channels' and the users shares are of that row sum. "
-        "Sessions add up exactly. Follows the sidebar's dates, comparison and sections (a visitor "
-        "counts toward a section if they viewed a page in it). ✓ marks the channels picked in "
-        "the sidebar.")
+    st.caption("✓ marks the channels picked in the sidebar. Follows the sidebar's dates, comparison and sections.")
+    with st.expander("ℹ️ How this is calculated"):
+        st.markdown(
+            "GA4 default channel groups. Each channel's users are GA4's deduplicated count for that "
+            "channel; someone who arrived through two channels appears in both rows, so the rows add "
+            "up to a bit more than 'Users, all channels' and the users shares are of that row sum. "
+            "Sessions add up exactly. With sections chosen, a visitor counts toward a section if they "
+            "viewed a page in it.")
 
     meta = (f"Binaytara SEO Monitor | Traffic by channel | {cs} to {ce}"
             + (f" vs {ps} to {pe}" if show_cmp else "")
