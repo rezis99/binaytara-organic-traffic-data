@@ -8,6 +8,8 @@ import plotly.express as px
 from config import SITE_DOMAIN, BRAND_NAVY, BRAND_GREEN, BRAND_RED
 from export import to_excel_bytes, make_filename
 
+MAX_DISPLAY_ROWS = 1000  # 1,000 rows x 11 columns stays far under the Styler's 262,144-cell limit
+
 
 def render(dates, organic_only, section_filter):
     from data.gsc import compare_queries, fetch_gsc_page_summary
@@ -77,7 +79,11 @@ def render(dates, organic_only, section_filter):
         "Pos Δ": filtered["pos_change"],
     })
 
-    sty = display.style.map(
+    # Styling every query (tens of thousands of rows on big pages) exceeds pandas'
+    # Styler cell limit and uses a lot of memory, so only the first rows are shown
+    # on screen. The Excel export below still contains every row.
+    shown = display.head(MAX_DISPLAY_ROWS)
+    sty = shown.style.map(
         lambda v: f"color:{BRAND_GREEN};font-weight:600" if isinstance(v, (int, float)) and v > 0
         else (f"color:{BRAND_RED};font-weight:600" if isinstance(v, (int, float)) and v < 0 else ""),
         subset=["Click Δ", "Impr Δ"])
@@ -88,8 +94,10 @@ def render(dates, organic_only, section_filter):
         "Pos Δ": st.column_config.NumberColumn(format="%.1f"),
     })
 
-    if len(qdf) >= 1000:
-        st.caption("Top 1,000 queries by clicks shown.")
+    if len(display) > MAX_DISPLAY_ROWS:
+        st.caption(f"Showing the first {MAX_DISPLAY_ROWS:,} of {len(display):,} queries "
+                   "(lost first, then by biggest click drop). Use the status filter to narrow "
+                   "the list, or export to get every query.")
 
     slug = path.rstrip("/").split("/")[-1][:30]
     meta = f"Binaytara SEO Monitor | Page: {path} | {cs} to {ce} vs {ps} to {pe}"
