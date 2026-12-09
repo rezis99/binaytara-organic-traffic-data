@@ -295,6 +295,14 @@ if st.button("📥 Generate full export", width='stretch'):
                 ctr["user_share_pct"] = (ctr["totalUsers"]/total_cu*100).round(1) if total_cu else 0
                 sheets["Country Traffic"] = ctr
 
+            # Sheet: Traffic by channel (respects dates, comparison and sections)
+            from data.ga4 import fetch_channel_breakdown
+            from tabs.channels import build_channel_table
+            chc = fetch_channel_breakdown(cs, ce, tuple(section_filter))
+            if not chc.empty:
+                chp = fetch_channel_breakdown(ps, pe, tuple(section_filter)) if show_comparison else None
+                sheets["Channel Breakdown"] = build_channel_table(chc, chp, selected_channels)
+
             # Sheet 11: Previous period page data (for AI comparison)
             if show_comparison:
                 pp2 = fetch_page_traffic(ps,pe,organic_only)

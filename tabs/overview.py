@@ -127,6 +127,11 @@ def render(dates, organic_only, section_filter, controls=None):
                "Recent partial days excluded.")
     st.divider()
 
+    # ── Traffic by channel ──────────────────────────────────────────
+    from tabs.channels import render_channel_breakdown
+    render_channel_breakdown(dates, section_filter, controls)
+    st.divider()
+
     # ── All-time history (like Ahrefs' full timeline) ───────────────
     with st.expander("📊 **All-time traffic history** (longest available real data)", expanded=False):
         st.caption("Unlike Ahrefs, which shows *estimated* traffic from keyword volumes × modeled CTR, "

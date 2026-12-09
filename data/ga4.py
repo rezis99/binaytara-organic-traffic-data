@@ -158,6 +158,57 @@ def fetch_monthly_traffic_ga4(start, end, organic_only=True):
     df["totalUsers"] = pd.to_numeric(df["totalUsers"], errors="coerce").fillna(0).astype(int)
     return df[["date", "totalUsers"]].sort_values("date").reset_index(drop=True)
 
+# ── Tier 2: channel breakdown (one row per GA4 channel group) ─────
+
+def _section_filter(sections):
+    """GA4 filter limiting traffic to the sidebar's sections, or None for all sections.
+    Named sections match their path prefix; "Main Site" = pages outside every prefix.
+    A user/session counts toward a section when it viewed a page in that section."""
+    from config import SECTIONS, DEFAULT_SECTION
+    if not sections or "All Sections" in sections:
+        return None
+    exprs = [_path_prefix_filter(s["prefix"]) for s in SECTIONS if s["name"] in sections]
+    if DEFAULT_SECTION in sections:
+        any_section = FilterExpression(or_group=FilterExpressionList(
+            expressions=[_path_prefix_filter(s["prefix"]) for s in SECTIONS]))
+        exprs.append(FilterExpression(not_expression=any_section))
+    if not exprs:
+        return None
+    return exprs[0] if len(exprs) == 1 else FilterExpression(
+        or_group=FilterExpressionList(expressions=exprs))
+
+@st.cache_data(ttl=CACHE_TTL_MAIN, max_entries=CACHE_MAX_ENTRIES, show_spinner=False)
+def fetch_channel_breakdown(start, end, sections=()):
+    """Users and sessions per GA4 default channel group for [start, end].
+    `sections` is a tuple of sidebar section names (hashable for caching).
+    Each channel's users are GA4's own deduplicated count for that channel. A person
+    arriving through two channels is counted in both rows, so channel users add up
+    to slightly more than the site's total users. Sessions add up exactly."""
+    rows = _run(["sessionDefaultChannelGroup"], ["totalUsers", "sessions"],
+                start, end, _section_filter(list(sections)))
+    if not rows:
+        return pd.DataFrame(columns=["channel", "totalUsers", "sessions"])
+    df = pd.DataFrame(rows).rename(columns={"sessionDefaultChannelGroup": "channel"})
+    for c in ["totalUsers", "sessions"]:
+        df[c] = pd.to_numeric(df[c], errors="coerce").fillna(0).astype(int)
+    return df.sort_values("totalUsers", ascending=False).reset_index(drop=True)
+
+@st.cache_data(ttl=CACHE_TTL_MAIN, max_entries=CACHE_MAX_ENTRIES, show_spinner=False)
+def fetch_users_total_channels(start, end, channels=(), sections=()):
+    """True deduplicated users for [start, end], limited to `channels` (empty = all
+    channels) and the sidebar `sections`. One dimensionless query, so GA4 dedups."""
+    filters = []
+    if channels:
+        filters.append(_channel_filter(list(channels)))
+    sec = _section_filter(list(sections))
+    if sec is not None:
+        filters.append(sec)
+    filt = None if not filters else (filters[0] if len(filters) == 1 else _and_filters(*filters))
+    rows = _run([], ["totalUsers"], start, end, filt)
+    if not rows:
+        return 0
+    return int(rows[0].get("totalUsers", 0))
+
 # ── Tier 2: country ───────────────────────────────────────────────
 
 @st.cache_data(ttl=CACHE_TTL_MAIN, max_entries=CACHE_MAX_ENTRIES, show_spinner=False)
