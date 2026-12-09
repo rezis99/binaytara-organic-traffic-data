@@ -81,7 +81,7 @@ def render(dates, organic_only, section_filter):
         lambda v: f"color:{BRAND_GREEN};font-weight:600" if isinstance(v, (int, float)) and v > 0
         else (f"color:{BRAND_RED};font-weight:600" if isinstance(v, (int, float)) and v < 0 else ""),
         subset=["Click Δ", "Impr Δ"])
-    st.dataframe(sty, use_container_width=True, hide_index=True, column_config={
+    st.dataframe(sty, width='stretch', hide_index=True, column_config={
         "Query": st.column_config.TextColumn(width="large"),
         "Pos (curr)": st.column_config.NumberColumn(format="%.1f"),
         "Pos (prev)": st.column_config.NumberColumn(format="%.1f"),
@@ -115,6 +115,6 @@ def render(dates, organic_only, section_filter):
         fig = px.bar(x=bc.index, y=bc.values, labels={"x": "Position", "y": "Queries"},
                      color_discrete_sequence=[BRAND_NAVY])
         fig.update_layout(height=300, margin=dict(l=40, r=20, t=20, b=30), showlegend=False)
-        st.plotly_chart(fig, use_container_width=True)
+        st.plotly_chart(fig, width='stretch')
 
     st.caption("GSC verification: Performance → Pages → filter by this URL → compare date ranges")

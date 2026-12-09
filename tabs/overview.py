@@ -159,7 +159,7 @@ def render(dates, organic_only, section_filter, controls=None):
         hist_fig.update_layout(barmode="group", height=350, hovermode="x unified",
             legend=dict(orientation="h", y=1.02, x=1, xanchor="right"),
             margin=dict(l=40,r=20,t=20,b=30), yaxis_title="Monthly total")
-        st.plotly_chart(hist_fig, use_container_width=True)
+        st.plotly_chart(hist_fig, width='stretch')
         st.caption("GA4 goes back to property creation; GSC retains ~16 months. "
                    "GA4 bars: true monthly unique users, matches GA4 Explore for the same month and filter. "
                    "GSC bars: sum of daily clicks (valid, since clicks aren't deduplicated).")
@@ -183,7 +183,7 @@ def render(dates, organic_only, section_filter, controls=None):
     hero.update_layout(height=380, hovermode="x unified",
         legend=dict(orientation="h", y=1.02, x=1, xanchor="right"),
         margin=dict(l=40,r=50,t=20,b=30), yaxis=dict(title="28-day total"))
-    st.plotly_chart(hero, use_container_width=True)
+    st.plotly_chart(hero, width='stretch')
     st.caption("Each point = sum of the trailing 28 daily values. This reads at monthly magnitude "
                "but, being a sum of daily unique-user counts, it will run somewhat higher than a true "
                "28-day deduplicated total (anyone visiting on multiple days gets counted once per day). "
@@ -213,7 +213,7 @@ def render(dates, organic_only, section_filter, controls=None):
     exact.update_layout(height=320, hovermode="x unified",
         legend=dict(orientation="h", y=1.02, x=1, xanchor="right"),
         margin=dict(l=40,r=20,t=20,b=30), yaxis_title="Count")
-    st.plotly_chart(exact, use_container_width=True)
+    st.plotly_chart(exact, width='stretch')
     st.divider()
 
     # ── What moved: FULL page list + drill-down ─────────────────────
@@ -261,7 +261,7 @@ def render(dates, organic_only, section_filter, controls=None):
             lambda v: f"color:{BRAND_GREEN};font-weight:600" if isinstance(v,(int,float)) and v>0
             else (f"color:{BRAND_RED};font-weight:600" if isinstance(v,(int,float)) and v<0 else ""),
             subset=["Change","% Change"])
-        st.dataframe(sty, use_container_width=True, hide_index=True, height=400)
+        st.dataframe(sty, width='stretch', hide_index=True, height=400)
         st.caption(f"Showing {len(disp_movers)} of {len(movers_sorted)} pages. "
                    "Every page that gained or lost users is listed so no optimization opportunity is missed.")
 
@@ -317,10 +317,10 @@ def render(dates, organic_only, section_filter, controls=None):
                             lambda v: f"color:{BRAND_RED};font-weight:600" if isinstance(v,(int,float)) and v<0 else
                             (f"color:{BRAND_GREEN};font-weight:600" if isinstance(v,(int,float)) and v>0 else ""),
                             subset=["Click Δ","Impr Δ"])
-                        st.dataframe(sty, use_container_width=True, hide_index=True)
+                        st.dataframe(sty, width='stretch', hide_index=True)
                     if not gained.empty:
                         with st.expander(f"Queries that gained clicks ({len(gained)})"):
-                            st.dataframe(gained.head(10), use_container_width=True, hide_index=True)
+                            st.dataframe(gained.head(10), width='stretch', hide_index=True)
         st.divider()
 
     # ── Section over time (lightweight: 5 small API calls per source) ──
@@ -348,7 +348,7 @@ def render(dates, organic_only, section_filter, controls=None):
     sec_fig.update_layout(height=420, hovermode="x unified",
         legend=dict(orientation="h", y=1.02, x=1, xanchor="right"),
         margin=dict(l=40,r=20,t=20,b=30), yaxis_title="Count")
-    st.plotly_chart(sec_fig, use_container_width=True)
+    st.plotly_chart(sec_fig, width='stretch')
     st.caption("Solid lines = GA4 organic users (all engines). Dotted lines = GSC clicks (Google only).")
 
     # Section summary table with share %
@@ -371,7 +371,7 @@ def render(dates, organic_only, section_filter, controls=None):
         }).map(lambda v: f"color:{BRAND_GREEN};font-weight:600" if isinstance(v,(int,float)) and v>0
               else (f"color:{BRAND_RED};font-weight:600" if isinstance(v,(int,float)) and v<0 else ""),
               subset=[c for c in ["Change","% change"] if c in sec_t.columns]),
-            use_container_width=True, hide_index=True)
+            width='stretch', hide_index=True)
         st.caption("**How to verify:** in GA4 Explore, set Rows = Page path, Values = Total users, "
                    "filter Session default channel group = Organic Search, then also filter Page path "
                    "begins with /cancernews (or /journal, etc.). The sum of that table's users column "
@@ -406,7 +406,7 @@ def render(dates, organic_only, section_filter, controls=None):
             fig = px.bar(ct.head(10).sort_values("Users"), x="Users", y="country", orientation="h",
                          color_discrete_sequence=[BRAND_NAVY])
             fig.update_layout(height=360, margin=dict(l=10,r=10,t=10,b=30))
-            st.plotly_chart(fig, use_container_width=True)
+            st.plotly_chart(fig, width='stretch')
         with gr:
             cols = [c for c in ["country","Users","Share %","Prev users","Change","% change"] if c in ct.columns]
             fmts = {"Share %": "{:.1f}%"}
@@ -416,7 +416,7 @@ def render(dates, organic_only, section_filter, controls=None):
                 sty = sty.map(lambda v: f"color:{BRAND_GREEN};font-weight:600" if isinstance(v,(int,float)) and v>0
                               else (f"color:{BRAND_RED};font-weight:600" if isinstance(v,(int,float)) and v<0 else ""),
                               subset=[c for c in ["Change","% change"] if c in cols])
-            st.dataframe(sty, use_container_width=True, hide_index=True)
+            st.dataframe(sty, width='stretch', hide_index=True)
         xlsx = to_excel_bytes(ct, "Country", f"Binaytara SEO Monitor | {cs} to {ce}")
         st.download_button("⬇ Export country table", data=xlsx,
                            file_name=make_filename("country", cs, ce),

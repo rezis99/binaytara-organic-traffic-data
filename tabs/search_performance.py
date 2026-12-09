@@ -144,7 +144,7 @@ def render(dates, organic_only, section_filter, controls=None):
             color = BRAND_GREEN if good else BRAND_RED
             return ["" if c != "% change" else f"color:{color};font-weight:600" for c in row.index]
         disp["% change"] = disp["% change"].apply(lambda v: f"{v:+.0f}%" if pd.notna(v) else "—")
-        st.dataframe(disp.style.apply(_pct_color, axis=1), use_container_width=True, hide_index=True)
+        st.dataframe(disp.style.apply(_pct_color, axis=1), width='stretch', hide_index=True)
     st.divider()
 
     # ── Metric trends over time ──
@@ -164,19 +164,19 @@ def render(dates, organic_only, section_filter, controls=None):
                           yaxis2=dict(title="Impressions", overlaying="y", side="right", showgrid=False),
                           legend=dict(orientation="h", y=1.02, x=1, xanchor="right"),
                           margin=dict(l=40, r=50, t=20, b=30))
-        st.plotly_chart(fig, use_container_width=True)
+        st.plotly_chart(fig, width='stretch')
     with tab_b:
         fig = px.line(rs, x="date", y="ctr", labels={"ctr": "CTR"})
         fig.update_traces(line=dict(color=BRAND_GREEN, width=2))
         fig.update_yaxes(tickformat=".1%")
         fig.update_layout(height=320, margin=dict(l=40, r=20, t=20, b=30))
-        st.plotly_chart(fig, use_container_width=True)
+        st.plotly_chart(fig, width='stretch')
     with tab_c:
         fig = px.line(rs, x="date", y="position", labels={"position": "Avg position"})
         fig.update_traces(line=dict(color=BRAND_NAVY, width=2))
         fig.update_yaxes(autorange="reversed")  # position 1 at top
         fig.update_layout(height=320, margin=dict(l=40, r=20, t=20, b=30))
-        st.plotly_chart(fig, use_container_width=True)
+        st.plotly_chart(fig, width='stretch')
         st.caption("Lower is better, so the axis is inverted (position 1 at the top).")
     st.divider()
 
@@ -197,7 +197,7 @@ def render(dates, organic_only, section_filter, controls=None):
         fig.update_layout(barmode="group", height=330,
                           legend=dict(orientation="h", y=1.02, x=1, xanchor="right"),
                           margin=dict(l=40, r=20, t=20, b=30), yaxis_title="Queries")
-        st.plotly_chart(fig, use_container_width=True)
+        st.plotly_chart(fig, width='stretch')
 
         if show_cmp and not q_p.empty:
             top3_delta = int(cur_b.get("1–3 (Top 3)", 0) - prev_b.get("1–3 (Top 3)", 0))
@@ -237,7 +237,7 @@ def render(dates, organic_only, section_filter, controls=None):
                     fig2 = px.area(melt, x="date", y="queries", color="bucket",
                                    category_orders={"bucket": bucket_order()})
                     fig2.update_layout(height=340, margin=dict(l=40, r=20, t=20, b=30))
-                    st.plotly_chart(fig2, use_container_width=True)
+                    st.plotly_chart(fig2, width='stretch')
     st.divider()
 
     # ── Branded vs non-branded (A vs B snapshot) ──
@@ -271,7 +271,7 @@ def render(dates, organic_only, section_filter, controls=None):
                          color_discrete_map={"Branded": BRAND_NAVY, "Non-branded": BRAND_GREEN})
             fig.update_traces(textinfo="label+percent")
             fig.update_layout(height=300, margin=dict(l=10, r=10, t=10, b=10), showlegend=False)
-            st.plotly_chart(fig, use_container_width=True)
+            st.plotly_chart(fig, width='stretch')
         with rc:
             cols = [c for c in ["Group", "Clicks", "Share %", "Prev clicks", "Change", "% change"] if c in bdf.columns]
             sty = bdf[cols].style.format({"Share %": "{:.1f}%",
@@ -280,7 +280,7 @@ def render(dates, organic_only, section_filter, controls=None):
                 sty = sty.map(lambda v: f"color:{BRAND_GREEN};font-weight:600" if isinstance(v, (int, float)) and v > 0
                               else (f"color:{BRAND_RED};font-weight:600" if isinstance(v, (int, float)) and v < 0 else ""),
                               subset=[c for c in ["Change", "% change"] if c in cols])
-            st.dataframe(sty, use_container_width=True, hide_index=True)
+            st.dataframe(sty, width='stretch', hide_index=True)
         st.caption("Branded = queries containing Binaytara, OncoBlast, IJCCD, The Cancer News, etc. "
                    "Non-branded growth is the clearest sign of new reach. Query-level clicks exclude "
                    "GSC-anonymized low-volume queries, so they run a little under the site total.")
@@ -304,7 +304,7 @@ def render(dates, organic_only, section_filter, controls=None):
             fig = px.bar(d, x="Device", y="Clicks", color="Device",
                          color_discrete_sequence=[BRAND_NAVY, BRAND_GREEN, BRAND_GRAY])
             fig.update_layout(showlegend=False, height=280, margin=dict(l=40, r=10, t=10, b=30))
-            st.plotly_chart(fig, use_container_width=True)
+            st.plotly_chart(fig, width='stretch')
         with dr:
             show_cols = [c for c in ["Device", "Clicks", "Share %", "Impressions", "Prev clicks", "Change", "% change"] if c in d.columns]
             dd = d[show_cols].copy()
@@ -317,7 +317,7 @@ def render(dates, organic_only, section_filter, controls=None):
                 sty = sty.map(lambda v: f"color:{BRAND_GREEN};font-weight:600" if isinstance(v, (int, float)) and v > 0
                               else (f"color:{BRAND_RED};font-weight:600" if isinstance(v, (int, float)) and v < 0 else ""),
                               subset=change_cols)
-            st.dataframe(sty, use_container_width=True, hide_index=True)
+            st.dataframe(sty, width='stretch', hide_index=True)
 
         meta = f"Binaytara SEO Monitor | Search performance | {cs} to {ce}"
         xlsx = to_excel_bytes(rs, "Trends", meta)
