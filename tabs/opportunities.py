@@ -97,7 +97,7 @@ def render(dates: dict, organic_only: bool, section_filter: list[str]):
                        "means the content itself needs to be stronger to rank higher. "
                        "Position here is an impression-weighted average from Google Search Console.")
 
-            st.dataframe(display, use_container_width=True, hide_index=True,
+            st.dataframe(display, width='stretch', hide_index=True,
                         column_config={
                             "Page": st.column_config.TextColumn(width="large"),
                             "CTR": st.column_config.NumberColumn(format="%.2f%%"),
@@ -144,7 +144,7 @@ def render(dates: dict, organic_only: bool, section_filter: list[str]):
             display = strike_df[["page_path", "section", "gsc_position", "gsc_impressions", "gsc_clicks", "estimated_clicks_top3", "potential_gain"]].copy()
             display.columns = ["Page", "Section", "Avg Position", "Impressions", "Current Clicks", "Est. Clicks if Top 3", "Potential Gain"]
 
-            st.dataframe(display, use_container_width=True, hide_index=True,
+            st.dataframe(display, width='stretch', hide_index=True,
                         column_config={
                             "Page": st.column_config.TextColumn(width="large"),
                             "Avg Position": st.column_config.NumberColumn(format="%.1f"),
@@ -206,7 +206,7 @@ def render(dates: dict, organic_only: bool, section_filter: list[str]):
             display.columns = ["Page", "Section", "Users (Current)", "Users (Previous)", "Change", "% Change", "Likely Cause"]
             display["% Change"] = display["% Change"].apply(lambda x: f"{x*100:.1f}%" if x is not None else "")
 
-            st.dataframe(display, use_container_width=True, hide_index=True,
+            st.dataframe(display, width='stretch', hide_index=True,
                         column_config={"Page": st.column_config.TextColumn(width="large")})
 
             meta = f"Binaytara SEO Monitor | Declining Pages | Current: {curr_start} to {curr_end} | Previous: {prev_start} to {prev_end}"
@@ -236,7 +236,7 @@ def render(dates: dict, organic_only: bool, section_filter: list[str]):
             display.columns = ["Page", "Section", "Users (Current)", "Users (Previous)", "% Change"]
             display["% Change"] = display["% Change"].apply(lambda x: f"+{x*100:.1f}%" if x is not None else "")
 
-            st.dataframe(display, use_container_width=True, hide_index=True,
+            st.dataframe(display, width='stretch', hide_index=True,
                         column_config={"Page": st.column_config.TextColumn(width="large")})
         else:
             st.info("No pages with significant growth found for the current thresholds.")

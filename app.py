@@ -100,7 +100,7 @@ with st.sidebar:
     if not section_filter: section_filter = ["All Sections"]
     st.divider()
 
-    if st.button("🔄 Refresh data", use_container_width=True):
+    if st.button("🔄 Refresh data", width='stretch'):
         st.cache_data.clear(); st.rerun()
     st.divider()
     st.caption(f"Data as of: {safe_end} (recent {DATA_LAG_DAYS} days excluded)")
@@ -193,7 +193,7 @@ st.divider()
 st.subheader("⬇ Export all dashboard data")
 st.caption("One Excel file with every table from every tab. Each sheet is labeled so an AI or analyst "
            "can read it without confusion. No data shown on screen is left out.")
-if st.button("📥 Generate full export", use_container_width=True):
+if st.button("📥 Generate full export", width='stretch'):
     from export import multi_sheet_excel
     with st.spinner("Collecting all data..."):
         sheets = {}
@@ -315,7 +315,7 @@ if st.button("📥 Generate full export", use_container_width=True):
             st.download_button("⬇ Download full export (.xlsx)", data=xlsx,
                                file_name=f"binaytara_seo_full_export_{cs}_to_{ce}.xlsx",
                                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                               use_container_width=True)
+                               width='stretch')
             st.caption(f"Contains {len(sheets)} sheets: {', '.join(sheets.keys())}")
         else:
             st.warning("No data to export.")

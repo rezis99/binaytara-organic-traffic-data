@@ -78,7 +78,7 @@ def render(dates, organic_only, section_filter, controls=None):
     if "CTR" in disp.columns: col_config["CTR"] = st.column_config.NumberColumn(format="%.2f%%")
     if "Avg Pos" in disp.columns: col_config["Avg Pos"] = st.column_config.NumberColumn(format="%.1f")
     if "% Change" in disp.columns: col_config["% Change"] = st.column_config.NumberColumn(format="%+.0f%%")
-    st.dataframe(disp, use_container_width=True, hide_index=True, column_config=col_config)
+    st.dataframe(disp, width='stretch', hide_index=True, column_config=col_config)
 
     xlsx = to_excel_bytes(table[[c for c in show_cols if c in table.columns]].rename(columns=rename),
                           "Pages", f"Binaytara SEO Monitor | {cs} to {ce}")
@@ -115,7 +115,7 @@ def render(dates, organic_only, section_filter, controls=None):
                 margin=dict(l=40,r=50,t=20,b=30),
                 yaxis=dict(title="Users / Clicks"),
                 yaxis2=dict(title="Impressions", overlaying="y", side="right", showgrid=False))
-            st.plotly_chart(fig, use_container_width=True)
+            st.plotly_chart(fig, width='stretch')
             st.caption(f"Traffic for `{selected_page}`. GA4 users = all organic engines; "
                        "GSC clicks/impressions = Google only.")
 
@@ -127,6 +127,6 @@ def render(dates, organic_only, section_filter, controls=None):
                     st.info("No query data returned.")
                 else:
                     st.dataframe(qdf.sort_values("clicks", ascending=False).head(30),
-                                 use_container_width=True, hide_index=True)
+                                 width='stretch', hide_index=True)
     else:
         st.info("No pages to show with current filters.")
