@@ -190,14 +190,17 @@ def _run_tab(render, *args):
         with st.expander("Details"):
             import traceback; st.code(traceback.format_exc())
 
-tab1,tab2,tab3,tab4,tab5 = st.tabs([
-    "📈 Overview","🔎 Search Performance","📄 Pages","🧭 Keyword Deep Dive","💡 Opportunities"])
+tab1,tab2,tab_ai,tab3,tab4,tab5 = st.tabs([
+    "📈 Overview","🔎 Search Performance","🤖 AI Search","📄 Pages","🧭 Keyword Deep Dive","💡 Opportunities"])
 with tab1:
     from tabs.overview import render as r1
     _run_tab(r1, dates, traffic, section_filter, controls)
 with tab2:
     from tabs.search_performance import render as r2
     _run_tab(r2, dates, traffic, section_filter, controls)
+with tab_ai:
+    from tabs.ai_search import render as r_ai
+    _run_tab(r_ai, dates, traffic, section_filter, controls)
 with tab3:
     from tabs.pages import render as r3
     _run_tab(r3, dates, traffic, section_filter, controls)
@@ -321,6 +324,25 @@ if st.button("📥 Generate full export", width='stretch'):
             if not chc.empty:
                 chp = fetch_channel_breakdown(ps, pe, tuple(section_filter)) if show_comparison else None
                 sheets["Channel Breakdown"] = build_channel_table(chc, chp, selected_channels)
+
+            # Sheets: Google AI answers (AI Overviews + AI Mode), from 18 May 2026 only
+            from data.ai import ai_window, comparable_previous, build_daily, page_table
+            from data.gsc import fetch_gsc_ai_daily, fetch_gsc_ai_page_summary
+            win = ai_window(cs, ce)
+            if win:
+                a_s, a_e, a_clamped = win
+                ai_daily = build_daily(fetch_gsc_daily_totals(a_s, a_e), fetch_gsc_ai_daily(a_s, a_e))
+                if not ai_daily.empty:
+                    sheets["AI vs Regular Daily"] = ai_daily
+                cmp_ok = show_comparison and not a_clamped and comparable_previous(ps, pe)
+                ai_pages = page_table(fetch_gsc_page_summary(a_s, a_e), fetch_gsc_ai_page_summary(a_s, a_e),
+                                      fetch_gsc_page_summary(ps, pe) if cmp_ok else None,
+                                      fetch_gsc_ai_page_summary(ps, pe) if cmp_ok else None)
+                if not ai_pages.empty:
+                    keep = (ai_pages["ai_impressions"] > 0) | (ai_pages["flags"] != "")
+                    if "ai_clicks_prev" in ai_pages.columns:
+                        keep |= ai_pages["ai_clicks_prev"] > 0
+                    sheets["AI Pages"] = ai_pages[keep]
 
             # Sheet 11: Previous period page data (for AI comparison)
             if show_comparison:

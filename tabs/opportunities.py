@@ -1,6 +1,6 @@
 """
 Binaytara SEO Monitor — Tab: Opportunities
-CTR candidates, striking distance, declining pages, growing content.
+CTR candidates, striking distance, Google AI answer lists, declining pages, growing content.
 Pages of conferences that have already ended are left out of every list: their
 traffic is expected to fall after the event, so they are not opportunities.
 """
@@ -15,6 +15,7 @@ from config import (
 )
 from data.processing import join_ga4_gsc, compare_page_traffic, aggregate_gsc_by_path, normalize_path
 from data.conferences import is_ended
+from data.ai import ai_window, comparable_previous, page_table
 from export import to_excel_bytes, make_filename
 from utils import touches_gsc_issue
 
@@ -97,6 +98,22 @@ def render(dates: dict, traffic, section_filter: list, controls=None):
     for c in ["gsc_impressions", "gsc_clicks", "gsc_ctr", "gsc_position"]:
         if c in table.columns:
             table[c] = pd.to_numeric(table[c], errors="coerce")
+
+    # ── Google AI answer data per page (used in sections C and E) ──
+    ai_pages, ai_cmp = pd.DataFrame(), False
+    win = ai_window(curr_start, curr_end)
+    if win:
+        from data.gsc import fetch_gsc_ai_page_summary
+        a_s, a_e, a_clamped = win
+        ai_cmp = show_comparison and not a_clamped and comparable_previous(prev_start, prev_end)
+        ai_pages = page_table(gsc_data if not a_clamped else fetch_gsc_page_summary(a_s, a_e),
+                              fetch_gsc_ai_page_summary(a_s, a_e),
+                              gsc_prev if ai_cmp else None,
+                              fetch_gsc_ai_page_summary(prev_start, prev_end) if ai_cmp else None)
+        if not ai_pages.empty:
+            if section_filter and "All Sections" not in section_filter:
+                ai_pages = ai_pages[ai_pages["section"].isin(section_filter)]
+            ai_pages = ai_pages[~is_ended(ai_pages)] if len(ai_pages) else ai_pages
 
     # ── Section A: CTR Optimization ──────────────────────────
     st.subheader("🎯 CTR Optimization Candidates")
@@ -197,6 +214,49 @@ def render(dates: dict, traffic, section_filter: list, controls=None):
 
     st.divider()
 
+    # ── Section E: Google AI answers ─────────────────────────
+    st.subheader("🤖 Google AI answer opportunities")
+    if not win:
+        st.info("Google has AI-answer data from 18 May 2026 onward; pick a range that ends after that.")
+    elif ai_pages.empty:
+        st.info("No AI-answer data for these pages.")
+    else:
+        st.caption("From Google's AI Overviews and AI Mode data in Search Console. Ended conferences are left "
+                   "out. See the 🤖 AI Search tab for the full picture.")
+        lists = [
+            ("Cited, rarely clicked", "Cited in AI answers but rarely clicked",
+             "The AI answer already says what the page says. Add what a summary can't give: original "
+             "data, tables, expert views, tools, clear next steps, and a sharper title.",
+             "ai_impressions"),
+            ("AI-dependent", "Depend on AI answers for most Google clicks",
+             "If Google stops citing these, most of their search traffic goes. Keep facts, dates and "
+             "references current, and check them first when traffic drops.", "ai_clicks"),
+            ("Ranks, not cited", "Rank well but are not in AI answers",
+             "Make them easy to quote: a direct answer near the top, clear question headings, short "
+             "factual paragraphs, author credentials and structured data.", "gsc_impressions"),
+        ]
+        for flag, title, action, sort_col in lists:
+            sub = ai_pages[ai_pages["flags"].str.contains(flag)].sort_values(sort_col, ascending=False)
+            st.markdown(f"**{title}** ({len(sub):,} pages)")
+            st.caption(action)
+            if sub.empty:
+                st.success("None for this range.")
+                continue
+            d = pd.DataFrame({"Page": sub["page_path"], "Section": sub["section"],
+                              "AI impressions": sub["ai_impressions"], "AI clicks": sub["ai_clicks"],
+                              "AI CTR": sub["ai_ctr"] * 100, "% clicks from AI": sub["ai_click_share"] * 100,
+                              "Google impressions": sub["gsc_impressions"],
+                              "Avg position": sub["gsc_position"]}).head(30)
+            st.dataframe(d, width='stretch', hide_index=True, column_config={
+                "Page": st.column_config.TextColumn(width="large"),
+                "AI CTR": st.column_config.NumberColumn(format="%.2f%%"),
+                "% clicks from AI": st.column_config.NumberColumn(format="%.0f%%"),
+                "Avg position": st.column_config.NumberColumn(format="%.1f")})
+            if len(sub) > 30:
+                st.caption(f"Top 30 of {len(sub):,}. The AI Search tab exports all.")
+
+    st.divider()
+
     # ── Section C: Declining Pages ───────────────────────────
     if show_comparison and has_cmp:
         st.subheader("📉 Declining Pages That Need Attention")
@@ -211,18 +271,31 @@ def render(dates: dict, traffic, section_filter: list, controls=None):
 
         if not decline_df.empty:
             decline_df["likely_cause"] = decline_df.apply(diagnose, axis=1)
-            display = decline_df[["page_path", "section", "users_current", "users_previous", "users_change", "users_pct_change", "likely_cause"]].copy()
-            display.columns = ["Page", "Section", "Users (Current)", "Users (Previous)", "Change", "% Change", "Likely Cause"]
+            cols = ["page_path", "section", "users_current", "users_previous", "users_change", "users_pct_change", "likely_cause"]
+            names = ["Page", "Section", "Users (Current)", "Users (Previous)", "Change", "% Change", "Likely Cause"]
+            if ai_cmp and not ai_pages.empty and "ai_clicks_change" in ai_pages.columns:
+                decline_df["_jp"] = decline_df["page_path"].apply(normalize_path)
+                decline_df = decline_df.merge(
+                    ai_pages[["page_path", "ai_clicks_change", "regular_clicks_change"]].rename(columns={"page_path": "_jp"}),
+                    on="_jp", how="left")
+                cols += ["ai_clicks_change", "regular_clicks_change"]
+                names += ["Google AI clicks change", "Regular Google clicks change"]
+            display = decline_df[cols].copy()
+            display.columns = names
 
             st.dataframe(display, width='stretch', hide_index=True,
                          column_config={"Page": st.column_config.TextColumn(width="large"),
                                         "% Change": st.column_config.NumberColumn(format="%+.0f%%"),
-                                        "Likely Cause": st.column_config.TextColumn(width="large")})
+                                        "Likely Cause": st.column_config.TextColumn(width="large"),
+                                        "Google AI clicks change": st.column_config.NumberColumn(format="%+.0f"),
+                                        "Regular Google clicks change": st.column_config.NumberColumn(format="%+.0f")})
             issue = touches_gsc_issue(curr_start, curr_end) or touches_gsc_issue(prev_start, prev_end)
             _how("Likely cause compares the page's Google Search Console numbers in both periods, in this "
                  "order: dropped out of Google (0 impressions now) → ranking drop (position worse by 3+) → "
                  "fewer impressions (−30%+) → lower CTR (−30%+) → Google clicks steady (so the loss came "
-                 "from other search engines or channels)."
+                 "from other search engines or channels). The two Google clicks columns (when shown) "
+                 "split the page's Google click change into AI answers (AI Overviews + AI Mode) and "
+                 "regular results, so you can see which one lost the traffic."
                  + ("\n\n⚠️ These dates touch Search Console's logging issue, so causes based on impressions, "
                     "CTR or position may be wrong; clicks are fine." if issue else ""),
                  "ℹ️ How the likely cause is worked out")
