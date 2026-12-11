@@ -155,6 +155,8 @@ Every page on binaytara.org is classified into exactly one section based on its 
 
 **13. Tables on screen are capped; exports are not.** Pages tab: first 100 pages. Keyword Deep Dive: first 1,000 queries (styling more cells is blocked by pandas). What moved: first 200 pages. Each table says "Showing X of Y"; its export contains every row.
 
+**14. Google AI-answer data is limited.** The AI Search tab and the AI lists use Search Console's `generativeAi` scope: clicks, impressions and CTR for AI Overviews and AI Mode **combined**, from **18 May 2026**, by date, page, country and device. Google gives no queries (they can't be grouped or filtered by query), no average position and no AI Overviews vs AI Mode split. "Regular results" = all Google results minus AI answers; because Google counts a site once per search even when it appears in both, this split is a close estimate. Date ranges that start before 18 May 2026 are cut to that day on the AI tab, and comparisons are turned off when either period would be incomplete.
+
 **10. Branded terms are detected by keyword matching, not by Google's entity detection.** The tool marks a query as "branded" if it contains any of: binaytara, binay tara, the cancer news, oncoblast, ijccd, binaytara foundation. A query like "binaytara research grants" is branded; "cancer research grants" is not.
 
 ## Tab-by-Tab Reference
@@ -205,6 +207,32 @@ API calls: \~8 to 10.
 
 ---
 
+### AI Search Tab
+
+Google's AI answers (AI Overviews + AI Mode) next to the regular Google results. See Known Limitation 14 for what the data can and cannot show.
+
+**At a glance:** a plain-English sentence plus 4 numbers: clicks from AI answers, share of Google clicks from AI, AI answer CTR (regular-results CTR in the tooltip), and times shown in AI answers, each with its change.
+
+**AI answers vs regular results over time:** clicks from AI answers and from regular results (top chart) and AI's share of Google clicks (bottom chart), following the granularity and smoothing controls. Colours: orange = AI answers, blue = regular results (checked to be colour-blind safe).
+
+**Do AI answers and organic traffic move together?** Weekly totals (full Monday–Sunday weeks only) of AI clicks, regular clicks and GA4 users for the sidebar channels, indexed to the first week = 100 so they share one axis. A table gives Pearson r for each pair on weekly totals (shared trend) and on week-to-week % changes (the better test of whether they react to the same things), with a plain-English reading: 0.6+ strong, 0.3–0.6 moderate, below 0.3 weak. Needs at least 8 full weeks. Correlation is not causation, and one holiday week can shift r.
+
+**Where the change in Google clicks came from:** the change in Google clicks split into AI answers and regular results (needs a comparison period from 18 May 2026 on).
+
+**By section:** Google clicks, AI clicks, % of clicks from AI, AI CTR, regular CTR and their changes, per section (sums of page rows).
+
+**Pages in Google AI answers:** a page table with views: all pages in AI answers; AI-dependent (50%+ of 50+ Google clicks from AI); cited, rarely clicked (1,000+ AI impressions, AI CTR under 0.5%); ranks (position ≤ 10, 1,000+ impressions) but not in AI answers; AI clicks up while regular clicks fell; AI clicks down. First 500 shown; export has all.
+
+**How each page's AI and regular clicks moved:** for pages with 20+ Google clicks in either period, counts per direction (both up, AI up/regular down, etc.), a scatter of the two changes, and a rank correlation.
+
+**By device and country:** AI clicks, impressions, CTR and % of clicks from AI (whole site).
+
+**Section filter:** the charts follow one named section (via a Search Console "page contains" filter); with Main Site or several sections they show the whole site and say so. Tables follow the section filter.
+
+API calls: \~8 to 12 (site or section daily all-results and AI for both periods, GA4 daily for both periods, page summaries all-results and AI for both periods, device and country).
+
+---
+
 ### Pages Tab
 
 **Page performance table:** Every page from either period with users, sessions, clicks, impressions, CTR (shown in %), avg position, change, % change, a signal label (Growing/Declining/Stable/New/Lost) and an Event label for conference pages. Pages that fell to 0 users are kept (signal Lost). Default sort: biggest growth first. Searchable by path. First 100 shown; export has all.
@@ -233,13 +261,17 @@ API calls: 2 on-demand (current + previous period queries for the selected page)
 
 **Growing content:** pages with more than 25% user growth and 30+ users now.
 
-**Ended conferences are left out of all four lists** (see Known Limitation 12); a note at the top says how many were hidden. Upcoming conferences, OncoBlast courses and speaker pages stay in.
+**Google AI answer opportunities:** three lists from the AI data (see the AI Search tab): cited but rarely clicked, AI-dependent, and ranks well but not cited, each with what to do. Top 30 each.
+
+When the comparison period is from 18 May 2026 on, **Declining pages** also shows how the page's Google clicks changed in AI answers vs regular results.
+
+**Ended conferences are left out of all these lists** (see Known Limitation 12); a note at the top says how many were hidden. Upcoming conferences, OncoBlast courses and speaker pages stay in.
 
 API calls: 4 (GA4 pages and GSC page summary, for both periods; cached and shared with other tabs).
 
 ## Export: Full Data Download
 
-The "Generate full export" button at the bottom of the dashboard produces a single .xlsx Excel file containing up to 14 sheets. Every sheet has a metadata header in row 1 (date range, channels, generation date). Here is what each sheet contains:
+The "Generate full export" button at the bottom of the dashboard produces a single .xlsx Excel file containing up to 16 sheets. Every sheet has a metadata header in row 1 (date range, channels, generation date). Here is what each sheet contains:
 
 | Sheet name | Contents | Row count | Key columns | Notes for LLMs |
 | --- | --- | --- | --- | --- |
@@ -247,6 +279,8 @@ The "Generate full export" button at the bottom of the dashboard produces a sing
 | Daily Total Users | GA4 daily site-wide all-channel traffic | Same as above | Same columns | Always included. |
 | Daily Users (sel channels) | GA4 daily traffic for exactly the channels picked in the sidebar | Same as above | Same columns | Only present when the selection is not just Organic Search. |
 | Daily GSC Totals | GSC daily site-wide Google Search performance | \~90 to 365 rows | date, clicks, impressions, ctr, position | Clicks and impressions CAN be summed across days. CTR and position must be recomputed as weighted averages, never averaged. |
+| AI vs Regular Daily | Google clicks/impressions per day: all results, AI answers (AI Overviews + AI Mode) and regular results, plus AI share of clicks | One row per day from 18 May 2026 | date, clicks_all, impr_all, clicks_ai, impr_ai, clicks_regular, impr_regular, ai_click_share | Regular = all − AI (close estimate). Sum clicks/impressions; recompute shares from sums. |
+| AI Pages | Per page: all, AI and regular clicks/impressions, AI and regular CTR, share of clicks from AI, flags, and (with a comparison) AI/regular click changes and movement | Pages with AI data or a flag | page_path, section, ai_clicks, ai_impressions, ai_ctr, regular_clicks, ai_click_share, flags | CTR columns are fractions (0.015 = 1.5%). No position for AI answers. |
 | Page Performance | Every page from either period with GA4 users (picked channels) + GSC metrics joined | \~3,000 to 6,000 rows | page\_path, section, users\_current, sessions\_current, users\_previous, users\_change, users\_pct\_change (in %), signal, gsc\_clicks, gsc\_impressions, gsc\_ctr (fraction), gsc\_position, event | Sorted by users\_change ascending (biggest declines first). Pages that fell to 0 users are included (signal "Lost"). event = Ended event / Upcoming event / Speaker page for conference pages. Each page appears once. |
 | Section Summary | Per-section aggregates | 5 rows (one per section) | section, users, sessions, pages, user\_share\_pct, note | Users = sum of per-page users (inflated; see the note column). |
 | Section Daily GA4 | Daily GA4 organic users per section | \~180 rows per section × 5 sections | date, totalUsers, section | Each section fetched via API-level page-path filter. Per-day dedup within each section. |

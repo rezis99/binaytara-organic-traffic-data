@@ -117,6 +117,51 @@ def fetch_gsc_date_query_limited(start, end):
     df["date"] = pd.to_datetime(df["date"])
     return df
 
+# ── Google AI answers (AI Overviews + AI Mode) ───────────────────
+# scope="generativeAi" returns clicks, impressions and CTR only (no position) and
+# cannot be grouped or filtered by query. Data starts at config.AI_DATA_START.
+
+_AI = {"scope": "generativeAi"}
+
+def _ai_extra(page_pattern=None):
+    extra = dict(_AI)
+    if page_pattern:
+        extra["dimensionFilterGroups"] = [{"filters": [
+            {"dimension": "page", "operator": "contains", "expression": page_pattern}]}]
+    return extra
+
+@st.cache_data(ttl=CACHE_TTL_MAIN, max_entries=20, show_spinner=False)
+def fetch_gsc_ai_daily(start, end, page_pattern=None):
+    """Daily AI-answer clicks/impressions, site-wide or for pages containing `page_pattern`."""
+    rows = _paginate(["date"], start, end, GSC_ROW_LIMIT, _ai_extra(page_pattern))
+    if not rows: return pd.DataFrame(columns=["date","clicks","impressions"])
+    df = pd.DataFrame([{"date":r["keys"][0],"clicks":r["clicks"],"impressions":r["impressions"]} for r in rows])
+    df["date"] = pd.to_datetime(df["date"])
+    df = df[(df["date"] >= pd.Timestamp(start)) & (df["date"] <= pd.Timestamp(end))]
+    return df.sort_values("date").reset_index(drop=True)
+
+@st.cache_data(ttl=CACHE_TTL_MAIN, max_entries=CACHE_MAX_ENTRIES, show_spinner=False)
+def fetch_gsc_ai_page_summary(start, end):
+    """AI-answer clicks/impressions per page (one row per URL Google reports)."""
+    rows = _paginate(["page"], start, end, GSC_ROW_LIMIT, dict(_AI))
+    if not rows: return pd.DataFrame(columns=["page","ai_clicks","ai_impressions"])
+    df = pd.DataFrame([{"page":r["keys"][0],"ai_clicks":r["clicks"],"ai_impressions":r["impressions"]} for r in rows])
+    return df[df["page"].str.contains("binaytara.org", na=False)].copy()
+
+@st.cache_data(ttl=CACHE_TTL_MAIN, max_entries=CACHE_MAX_ENTRIES, show_spinner=False)
+def fetch_gsc_ai_by(start, end, dimension):
+    """AI-answer totals by 'device' or 'country'."""
+    rows = _paginate([dimension], start, end, 1000, dict(_AI))
+    if not rows: return pd.DataFrame(columns=[dimension,"clicks","impressions"])
+    return pd.DataFrame([{dimension:r["keys"][0],"clicks":r["clicks"],"impressions":r["impressions"]} for r in rows])
+
+@st.cache_data(ttl=CACHE_TTL_MAIN, max_entries=CACHE_MAX_ENTRIES, show_spinner=False)
+def fetch_gsc_country_totals(start, end):
+    """All-results (AI + regular) totals by country, to compare with the AI split."""
+    rows = _paginate(["country"], start, end, 1000)
+    if not rows: return pd.DataFrame(columns=["country","clicks","impressions"])
+    return pd.DataFrame([{"country":r["keys"][0],"clicks":r["clicks"],"impressions":r["impressions"]} for r in rows])
+
 # ── Compare queries for a page (New/Lost/Retained) ───────────────
 
 def compare_queries(page_url, cs, ce, ps, pe):

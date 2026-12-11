@@ -33,6 +33,22 @@ CHANNEL_OPTIONS = [
 # window get a warning. Source: conference-pages audit data guide (2026-12-02).
 GSC_LOGGING_ISSUE = ("2025-05-13", "2026-04-27")
 
+# Google AI answers (AI Overviews + AI Mode, combined) in Search Console.
+# Fetched with the Search Analytics API's scope="generativeAi". Google has no data
+# before this date. It cannot be grouped or filtered by query and has no position.
+AI_DATA_START = "2026-05-18"
+AI_COLOR = "#D97B1F"        # AI answers (orange)
+REGULAR_COLOR = "#2F6DB5"   # regular (non-AI) Google results (blue)
+# Pair checked with the dataviz palette validator: colour-blind safe on white.
+AI_DEPENDENT_SHARE = 0.5          # page gets >= 50% of its Google clicks from AI answers
+AI_DEPENDENT_MIN_CLICKS = 50      # ...and at least this many Google clicks
+AI_LOW_CTR = 0.005                # "cited but rarely clicked": AI CTR below 0.5%
+AI_LOW_CTR_MIN_IMPRESSIONS = 1000 # ...with at least this many AI impressions
+AI_NOT_CITED_MAX_POSITION = 10    # "ranks but not cited": average position 10 or better
+AI_NOT_CITED_MIN_IMPRESSIONS = 1000
+AI_MOVE_MIN_CLICKS = 20           # page movement chart: pages with 20+ clicks in either period
+CORR_MIN_WEEKS = 8                # fewer full weeks than this: too little data for a correlation
+
 DATA_LAG_DAYS = 3
 DEFAULT_PRESET = "Last 3 months"
 DATE_PRESETS = {"Last 7 days": 7, "Last 28 days": 28, "Last 3 months": 90,
