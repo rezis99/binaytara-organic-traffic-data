@@ -62,6 +62,12 @@ CACHE_TTL_MAIN = 3600
 CACHE_TTL_QUERY = 1800
 CACHE_MAX_ENTRIES = 5  # per function; prevents filter-change memory buildup
 
+# On-disk store (data/store.py): answers for dates at least this many days old are
+# saved and reused, even after a restart. Folder: env BINAYTARA_DATA_DIR, secret
+# data_dir, or .data_cache next to app.py. Oldest files are deleted above STORE_MAX_MB.
+STORE_FINAL_AFTER_DAYS = 5
+STORE_MAX_MB = 500
+
 GA4_ROW_LIMIT = 100_000
 GSC_ROW_LIMIT = 25_000
 GSC_QUERY_ROW_LIMIT = 25_000

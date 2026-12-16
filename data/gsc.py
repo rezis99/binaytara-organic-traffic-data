@@ -9,8 +9,23 @@ from config import (GSC_SITE_URL, GSC_ROW_LIMIT, GSC_QUERY_ROW_LIMIT,
                     CACHE_TTL_MAIN, CACHE_TTL_QUERY, CACHE_MAX_ENTRIES)
 from utils import retry_on_ssl
 
-@retry_on_ssl(max_retries=3, delay=2.0)
 def _query(body):
+    """Rows for one Search Console request. Requests whose dates are final come from
+    the on-disk store when saved there; otherwise Google is called and, if final, saved."""
+    from data import store
+    request = dict(body, siteUrl=GSC_SITE_URL)
+    final = store.is_final(body.get("endDate"))
+    if final:
+        rows = store.get("gsc", request)
+        if rows is not None:
+            return rows
+    rows = _query_api(body)
+    if final:
+        store.put("gsc", request, rows)
+    return rows
+
+@retry_on_ssl(max_retries=3, delay=2.0)
+def _query_api(body):
     svc = gsc_service()
     return svc.searchanalytics().query(siteUrl=GSC_SITE_URL, body=body).execute().get("rows", [])
 

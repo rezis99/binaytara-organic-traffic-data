@@ -1,0 +1,7 @@
+# Stored Google API answers (traffic data): never commit, this repo is public
+.data_cache/
+# Local credentials
+.streamlit/secrets.toml
+*.json.gz
+__pycache__/
+*.pyc

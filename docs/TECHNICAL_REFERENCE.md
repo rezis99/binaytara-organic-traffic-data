@@ -19,7 +19,9 @@ The tool is a Python Streamlit app deployed on Streamlit Community Cloud (free p
 1. **Google Analytics 4 (GA4) Data API v1beta** — property ID `468739074` (the "BTF main / New BTF We..." property). Provides user counts, sessions, page views, engagement, and country data for binaytara.org.
 2. **Google Search Console (GSC) Search Analytics API** — site `sc-domain:binaytara.org`. Provides clicks, impressions, click-through rate (CTR), and average position for Google Search specifically.
 
-The app makes live API calls on each page load, cached in memory for 1 hour (page/daily data) or 30 minutes (query-level data), with a cap of 5 entries per function to stay within the 1 GB RAM limit. There is no database and no background jobs. All traffic data is fetched fresh from Google's APIs. The only stored data is `data/conference_events.csv` (conference names, URL slugs and dates; no personal data), used to recognise conferences that have already ended.
+The app makes live API calls on each page load, cached in memory for 1 hour (page/daily data) or 30 minutes (query-level data), with a cap of 5 entries per function to stay within the 1 GB RAM limit. There is no database and no background jobs. The only data file in the repo is `data/conference_events.csv` (conference names, URL slugs and dates; no personal data), used to recognise conferences that have already ended.
+
+**On-disk store (`data/store.py`).** Every GA4 or Search Console request whose end date is at least 5 days old (`STORE_FINAL_AFTER_DAYS`) is saved to disk as gzipped JSON the first time it is fetched, and read back from disk after that, even after a restart. Recent days are always fetched live, because Google still revises them, so numbers never go stale. The folder is the environment variable `BINAYTARA_DATA_DIR`, else the secret `data_dir`, else `.data_cache/` next to `app.py` (on Streamlit Cloud this lasts until the app is rebooted). The oldest files are deleted when the store passes 500 MB (`STORE_MAX_MB`). Any store error is ignored and the app calls Google instead. The folder is in `.gitignore`: traffic data is never committed to this public repo.
 
 **Key architectural decisions:**
 
@@ -27,6 +29,7 @@ The app makes live API calls on each page load, cached in memory for 1 hour (pag
 - Heavy calls (daily query-level data for position-bucket trends) are behind a manual "Load" button and limited to 60-day ranges.
 - The month-to-date card and the all-time history chart use dimensionless or yearMonth queries for GA4 user counts, so GA4 itself computes the deduplicated total (never summed from daily values).
 - SSL/connection errors are retried up to 3 times automatically.
+- **One Google API client per thread, never shared (`auth.py`).** Streamlit runs each viewer, and each rerun after a filter change, in its own thread, and a previous run can still be mid-request. The Search Console client's HTTP library (httplib2) is not thread-safe: in testing, 8 threads sharing one client killed the Python process with heap corruption every time, the same `malloc(): ... corrupted` crash seen on Streamlit Cloud; with one client per thread, 48 of 48 requests succeeded. GA4 uses the REST transport instead of gRPC, which returns the same data.
 - Python version is pinned to 3.11 via `.python-version` for stability.
 
 ## Data Sources: GA4 vs GSC
