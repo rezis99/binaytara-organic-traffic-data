@@ -60,7 +60,7 @@ def fetch(dims, num_days):
 
 # metric block name (lowercased, no spaces) -> {field (lowercased): column}
 _FIELD_MAP = {
-    "traffic": {"totalsessioncount": "sessions", "totalbotsessioncount": "bot_sessions",
+    "traffic": {"totalsessioncount": "traffic_sessions", "totalbotsessioncount": "bot_sessions",
                 "distantusercount": "users", "distinctusercount": "users",
                 "pagespersessionpercentage": "pages_per_session"},
     "scrolldepth": {"averagescrolldepth": "scroll_depth"},
@@ -115,14 +115,31 @@ def flatten(raw, dims):
                     row[_ISSUES[metric] + "_pct"] = n
                 elif metric in _ISSUES and nk == "sessionscount":
                     row[_ISSUES[metric] + "_sessions_base"] = n
-                elif metric in _ISSUES and nk == "subtotal":
-                    row[_ISSUES[metric] + "_count"] = n
+                elif metric in _ISSUES:
+                    pass                    # subTotal, pagesViews, ...WithoutMetric: not needed
                 else:
                     row[f"{metric}_{nk}"] = n
     df = pd.DataFrame(list(rows.values()))
-    if not df.empty and "sessions" in df.columns:
-        df = df.sort_values("sessions", ascending=False).reset_index(drop=True)
-    return df
+    if df.empty:
+        return df
+    # Sessions: Clarity's "Traffic" block is often cut at 1,000 rows (it also lists bot-only
+    # rows with 0 sessions), while the problem-metric blocks list every page with its session
+    # count (checked on live data: identical where both exist). Use those counts first.
+    base_cols = [c for c in df.columns if c.endswith("_sessions_base")]
+    sess = df[base_cols].max(axis=1) if base_cols else pd.Series(float("nan"), index=df.index)
+    if "traffic_sessions" in df.columns:
+        sess = sess.fillna(df["traffic_sessions"])
+    df["sessions"] = sess
+    df = df.drop(columns=base_cols + [c for c in ["traffic_sessions"] if c in df.columns])
+    df = df[df["sessions"].fillna(0) > 0]
+    return df.sort_values("sessions", ascending=False).reset_index(drop=True)
+
+
+def truncated_blocks(raw, limit=1000):
+    """Metric blocks that hit the API's 1,000-row cap (rows beyond it are lost). 'Traffic'
+    is left out: it is padded with 0-session bot rows and sessions come from other blocks."""
+    return [b.get("metricName") for b in raw or []
+            if len(b.get("information") or []) >= limit and _norm(b.get("metricName")) != "traffic"]
 
 
 def add_page_labels(df, url_col="URL"):

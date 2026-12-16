@@ -50,10 +50,19 @@ def _load_all():
     return out
 
 
+def clarity_end(end):
+    """Clarity has no reporting delay, unlike GA4/Search Console (whose newest DATA_LAG_DAYS days
+    are hidden). When the range ends on the newest GA4/GSC day, include Clarity up to today."""
+    from datetime import date, timedelta
+    from config import DATA_LAG_DAYS
+    return str(date.today()) if str(end)[:10] >= str(date.today() - timedelta(days=DATA_LAG_DAYS)) else end
+
+
 def _pick_runs(runs, start, end):
     """Collections whose period overlaps [start, end] (UTC days)."""
     if runs.empty:
         return runs
+    end = clarity_end(end)
     ok = runs[runs["status"].astype(str).str.startswith(("ok", "partial"))].copy()
     ok["_s"] = pd.to_datetime(ok["period_start_utc"], errors="coerce")
     ok["_e"] = pd.to_datetime(ok["period_end_utc"], errors="coerce")
@@ -295,8 +304,10 @@ def _collection_box(runs):
     with st.expander("Clarity collection status"):
         try:
             due, n, hours, calls, gap = clarity_status(runs)
-            st.markdown(f"Last collection ended **{hours:.0f} hours ago**; next one runs when 48 hours have "
-                        f"passed. Clarity API calls used today (UTC): {calls} of 10."
+            from config import CLARITY_COLLECT_EVERY_DAYS
+            st.markdown(f"Last collection ended **{hours:.0f} hours ago**; the next one runs when "
+                        f"{CLARITY_COLLECT_EVERY_DAYS * 24} hours have passed. Clarity API calls used today "
+                        f"(UTC): {calls} of 10 (plus any manual checks)."
                         if hours is not None else "No collection yet.")
         except Exception as e:
             st.caption(f"Status unavailable: {e}")

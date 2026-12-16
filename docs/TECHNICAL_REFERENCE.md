@@ -283,6 +283,17 @@ Source: Bing Webmaster Tools API (secret `bing_api_key`), merged with the copy k
 - **Crawl and index** (`GetCrawlStats`): pages crawled, pages in Bing's index, 4xx/5xx per day.
 - Bing gives no device or country split. Bing visitors by device come from Clarity (traffic source "bing").
 
+**Copilot / Bing AI citations:** Bing's AI Performance report has no API. Upload its CSV export in the Bing tab; rows are merged into the Sheet tab `bing_ai_citations` (exact duplicates dropped), so history grows with each upload. If the file has a date column, the numeric columns are charted for the sidebar range.
+
+### Claude Advice Tab
+
+On request ("Get Claude's suggestions"), `data/advisor.py` builds a text digest of this dashboard's numbers for the sidebar's dates, channels and sections: site totals, section users, the biggest falling and growing pages (ended conferences excluded), unbranded Google queries at position 4–15 and top-5 queries with the lowest CTR, Google AI-answer share and top pages, Bing totals by template, and Clarity template/device rates with their 95% flags. Only aggregated analytics are sent (paths, queries, counts). The tab shows the exact digest under "Data sent to Claude".
+
+- Model `claude-opus-5-5`, effort `high`, streamed. Server-side refusal fallbacks are on (`fallbacks="default"`). The digest is prompt-cached, so follow-up questions about the same digest cost less.
+- The system prompt makes Claude cite the numbers behind every action, never treat ended conferences as targets, ignore impression changes inside the GSC logging issue window, and never act on "not enough data" groups.
+- Secret `anthropic_api_key` (an Anthropic API key, billed per use; a claude.ai subscription does not cover it). Each run shows its token count and approximate cost (a typical run is a few US cents to about US$0.30). At most 15 requests per hour per app instance.
+- Every answer is saved to the Sheet tab `claude_suggestions` (date, range, channels, sections, focus, question, answer) and the last 5 are shown in the tab.
+
 ### UX (Clarity) Tab
 
 Source: Microsoft Clarity Data Export API (secret `clarity_api_token`, created by a Clarity admin). The API only returns the last 1–3 days (UTC, counted back from the moment of the call), 10 calls per project per day, 1,000 rows per call. So `collector.py` saves each collection to the Google Sheet:
@@ -294,7 +305,11 @@ Source: Microsoft Clarity Data Export API (secret `clarity_api_token`, created b
 | `clarity_url` | Pages with 5+ sessions in the collection |
 | `clarity_channel_device`, `clarity_source_device` | Channel × device, traffic source × device |
 
-**Collection schedule:** every 2 days (`CLARITY_COLLECT_EVERY_DAYS`), 4 API calls each. Each collection asks for exactly the whole days since the previous one (max 3), so periods never overlap and nothing is counted twice. If more than 3 days pass, the missing hours are lost and shown as a gap. It runs from the GitHub Actions job `.github/workflows/collect.yml` (daily, it checks if due) and, as a safety net, in a background thread whenever someone opens the dashboard (checked at most every 30 minutes).
+**Collection schedule:** every day (`CLARITY_COLLECT_EVERY_DAYS = 1`), 4 API calls each. Checked on live data (16 Dec 2026): one day of page × device data is already ~800 rows and every API answer is cut at 1,000 rows (the rows cut are not the smallest ones), so 2–3 day windows would silently lose pages. Each collection asks for the whole days since the previous one (rounded, max 3; a run up to 2 hours early still counts as due), so windows overlap by at most ~2 hours and nothing is counted twice in practice. If more than 3 days pass, the missing hours are lost and shown as a gap. Any non-Traffic block that hits the 1,000-row cap is recorded in `clarity_runs.hit_1000_row_cap`.
+
+**Sessions:** taken from the problem-metric blocks (`sessionsCount`), which list every page; Clarity's "Traffic" block is padded with 0-session bot rows and cut at 1,000 rows (where both exist the counts are identical). Active time and total time are **seconds per session** (averages), so they are weighted by sessions.
+
+**Dates:** Clarity has no reporting delay. When the sidebar range ends on the newest GA4/Search Console day (today minus 3), the UX tab and the Claude digest include Clarity collections up to today. It runs from the GitHub Actions job `.github/workflows/collect.yml` (daily, it checks if due) and, as a safety net, in a background thread whenever someone opens the dashboard (checked at most every 30 minutes).
 
 **Sample size:** collecting more often does not change the sample. The tab combines every collection whose period overlaps the chosen date range, so a 28-day range uses about 14 collections. Rates (scroll depth, active time, % of sessions with rage clicks, dead clicks, quick backs, excessive scrolling, script errors, error clicks) are averaged **weighted by sessions**. A template, device or page is flagged "worse than site average" only when (a) it has at least 200 sessions (30 for single pages), and (b) the lower end of its 95% Wilson confidence interval is above the site-wide rate. Smaller groups show "not enough data". Device gaps use the same test: the worse device's interval must lie entirely above the better device's.
 

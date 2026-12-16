@@ -98,7 +98,10 @@ STORE_MAX_MB = 500
 #   bing_api_key, clarity_api_token, data_sheet_id
 # The Sheet ID stays in secrets, never in this public repo.
 BING_SITE_URL = "https://binaytara.org/"
-CLARITY_COLLECT_EVERY_DAYS = 2   # collect when this many days passed since the last collection
+# Collect every day: one day of page x device data is already ~800 rows and the API cuts
+# every answer at 1,000 rows, so 2-3 day windows would silently lose pages. Sample size is
+# not affected: the UX tab combines all daily collections in the chosen date range.
+CLARITY_COLLECT_EVERY_DAYS = 1
 CLARITY_MAX_DAYS = 3             # the API only returns the last 1-3 days
 # One API call each per collection (Clarity allows 10 calls per project per day).
 CLARITY_QUERIES = {

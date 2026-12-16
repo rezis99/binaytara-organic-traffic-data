@@ -74,10 +74,12 @@ def clarity_status(runs=None):
         if not ok.empty:
             last_end = max(d for d in ok["period_end_utc"].map(_ts) if d is not None)
     if last_end is None:
-        return True, CLARITY_MAX_DAYS, None, calls_today, 0.0
+        return True, 1, None, calls_today, 0.0   # first run: 1 day stays under the 1,000-row cap
     hours = (now - last_end).total_seconds() / 3600
-    due = hours >= CLARITY_COLLECT_EVERY_DAYS * 24
-    num_days = max(1, min(CLARITY_MAX_DAYS, math.floor(hours / 24)))
+    # 2 h of slack: the daily GitHub job does not start at exactly the same minute each day.
+    # Rounding may overlap the previous window by up to ~2 h (negligible) but avoids losing a day.
+    due = hours >= CLARITY_COLLECT_EVERY_DAYS * 24 - 2
+    num_days = max(1, min(CLARITY_MAX_DAYS, round(hours / 24)))
     gap = max(0.0, hours - CLARITY_MAX_DAYS * 24)
     return due, num_days, hours, calls_today, gap
 
@@ -93,7 +95,7 @@ def collect_clarity(force=False, source="app"):
         return f"Clarity: not due ({hours:.0f} h since last collection)"
     if calls_today + len(CLARITY_QUERIES) > MAX_CALLS_PER_DAY:
         return f"Clarity: skipped, {calls_today} calls already used today (UTC)"
-    if force and hours is not None and hours < 24:
+    if force and hours is not None and hours < 20:
         return "Clarity: last collection was under 24 h ago; collecting again would double-count"
 
     now = _now()
@@ -101,11 +103,12 @@ def collect_clarity(force=False, source="app"):
     p_start, p_end = now - timedelta(days=num_days), now
     stamp = {"run_id": run_id, "period_start_utc": _fmt(p_start), "period_end_utc": _fmt(p_end),
              "num_days": num_days}
-    results, errors, calls = {}, [], 0
+    results, errors, calls, cut = {}, [], 0, []
     for name, dims in CLARITY_QUERIES.items():
         try:
             calls += 1
             raw = clarity.fetch(dims, num_days)
+            cut += [f"{name}:{m}" for m in clarity.truncated_blocks(raw)]
             df = clarity.flatten(raw, dims)
             results[name] = df
         except Exception as e:
@@ -146,7 +149,8 @@ def collect_clarity(force=False, source="app"):
     sheets.append_rows("clarity_runs", pd.DataFrame([{
         "collected_at_utc": _fmt(now), **stamp, "calls": calls, "rows_written": written,
         "sessions": sessions, "gap_hours_before": round(gap, 1), "status": status,
-        "errors": " | ".join(errors)[:500], "source": source}]))
+        "errors": " | ".join(errors)[:500], "hit_1000_row_cap": ", ".join(cut)[:300],
+        "source": source}]))
     return f"Clarity: {status}, {num_days} day(s), {written} rows, {calls} calls" + \
         (f", errors: {'; '.join(errors)}" if errors else "")
 

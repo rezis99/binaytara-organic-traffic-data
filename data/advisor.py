@@ -1,0 +1,239 @@
+"""
+Binaytara SEO Monitor — data digest + Claude call for the "Claude advice" tab.
+
+build_digest() turns the dashboard's own numbers (same fetchers, same caches, same
+filters) into compact text tables. Only aggregated site analytics are sent: page paths,
+search queries and counts, never anything about individual visitors.
+
+ask() streams Claude's answer. The API key is the secret `anthropic_api_key`
+(env ANTHROPIC_API_KEY). The Claude API is billed per use by Anthropic; a typical
+run costs roughly US$0.10-0.30 (see the tab for the live token count of each run).
+"""
+import pandas as pd
+
+from auth import get_secret
+from config import BRANDED_TERMS
+
+MODEL = "claude-opus-5-5"
+MAX_DIGEST_CHARS = 60_000
+
+SYSTEM = """You are a senior SEO and web analytics advisor for the Binaytara Foundation (binaytara.org),
+a US nonprofit in cancer care and oncology education. Site sections: TCN = The Cancer News
+(/cancernews, patient- and clinician-facing articles), Journal (/journal, the IJCCD journal),
+Conferences (/projects/conferences, oncology/hematology meetings, recreated each year; speaker
+pages under /speakers), OncoBlast (/projects/oncoblast, on-demand CME courses), and the main site
+(about, donate, grants, news).
+
+You receive a digest of the dashboard's real data for one date range, compared with a previous
+period. Work only from that digest.
+
+Rules:
+- Every recommendation must cite the specific numbers from the digest that support it
+  (page path, clicks, users, position, % change, sessions...). Never invent data, pages or causes;
+  if a cause is a hypothesis, say so and say how to check it.
+- Conferences that have already ended are never optimization targets: falling traffic on them is
+  expected. Treat upcoming conferences as high priority because they have a deadline.
+- Google Search Console impressions, CTR and position are unreliable between 13 May 2025 and
+  27 Apr 2026 (a Google logging issue); clicks are fine. Do not draw conclusions from impression
+  changes that touch that window.
+- UX (Clarity) flags in the digest already passed a 95% confidence test with enough sessions;
+  anything marked "not enough data" must not drive a recommendation.
+- Prefer fixes at the template level (one change helps every page of that type) over single pages,
+  unless a single page carries a lot of traffic.
+- Be concise and practical. The reader is the foundation's SEO lead.
+
+Answer in this structure (Markdown):
+1. **What changed** - 3-5 bullets, the most important movements with numbers.
+2. **Top actions** - a numbered list of at most 7, ordered by expected impact. For each: the
+   action, the page(s)/template, the evidence, expected impact (High/Medium/Low), effort
+   (S/M/L), and how to measure success in this dashboard.
+3. **Watch list** - things to monitor but not act on yet, and why.
+4. **Data caveats** - only the ones that affect the actions above."""
+
+
+def api_key():
+    return get_secret("anthropic_api_key")
+
+
+def configured():
+    return bool(api_key())
+
+
+def _t(df, cols=None, n=20, floatfmt=1):
+    """Compact pipe table for the prompt."""
+    if df is None or df.empty:
+        return "(no rows)"
+    d = df[cols] if cols else df
+    d = d.head(n).copy()
+    for c in d.columns:
+        if d[c].dtype.kind == "f":
+            d[c] = d[c].round(floatfmt)
+    return d.to_csv(index=False, sep="|")
+
+
+def _pct(c, p):
+    return "n/a" if not p else f"{(c - p) / p * 100:+.1f}%"
+
+
+def build_digest(dates, traffic, section_filter, focus):
+    """Markdown digest of the dashboard data for the chosen dates/channels/sections."""
+    from data.ga4 import fetch_users_total_ga4, fetch_page_traffic
+    from data.gsc import fetch_gsc_daily_totals, fetch_gsc_page_summary, fetch_gsc_query_totals
+    from data.processing import compare_page_traffic, join_ga4_gsc, classify_template
+    from data.conferences import add_event_label
+    cs, ce, ps, pe = dates["curr_start"], dates["curr_end"], dates["prev_start"], dates["prev_end"]
+    secs = "all sections" if (not section_filter or "All Sections" in section_filter) else ", ".join(section_filter)
+    out = [f"# Digest: {cs} to {ce}, compared with {ps} to {pe}",
+           f"GA4 channels: {', '.join(traffic) if isinstance(traffic, tuple) else traffic}. Sections: {secs}.",
+           f"User's focus for this run: {', '.join(focus)}."]
+    notes = []
+
+    def block(title, fn):
+        try:
+            txt = fn()
+            if txt:
+                out.append(f"\n## {title}\n{txt}")
+        except Exception as e:
+            notes.append(f"{title}: not available ({str(e)[:120]})")
+
+    def totals():
+        u, up = fetch_users_total_ga4(cs, ce, traffic), fetch_users_total_ga4(ps, pe, traffic)
+        g, gp = fetch_gsc_daily_totals(cs, ce), fetch_gsc_daily_totals(ps, pe)
+        gc, gpc = float(g["clicks"].sum()), float(gp["clicks"].sum())
+        gi, gpi = float(g["impressions"].sum()), float(gp["impressions"].sum())
+        return (f"GA4 users (deduplicated): {u:,} vs {up:,} ({_pct(u, up)})\n"
+                f"Google clicks: {gc:,.0f} vs {gpc:,.0f} ({_pct(gc, gpc)})\n"
+                f"Google impressions: {gi:,.0f} vs {gpi:,.0f} ({_pct(gi, gpi)})")
+    block("Site totals", totals)
+
+    pages = {}
+
+    def page_tables():
+        pc, pp = fetch_page_traffic(cs, ce, traffic), fetch_page_traffic(ps, pe, traffic)
+        j = join_ga4_gsc(compare_page_traffic(pc, pp), fetch_gsc_page_summary(cs, ce))
+        if section_filter and "All Sections" not in section_filter and "section" in j.columns:
+            j = j[j["section"].isin(section_filter)]
+        j = add_event_label(j, col="event")
+        j["template"] = j["page_path"].map(classify_template)
+        pages["j"] = j
+        sec = j.groupby("section", as_index=False)[["users_current", "users_previous"]].sum() \
+            if {"users_current", "users_previous"} <= set(j.columns) else pd.DataFrame()
+        if not sec.empty:
+            sec["change_%"] = (sec["users_current"] / sec["users_previous"].where(sec["users_previous"] > 0) - 1) * 100
+        cols = [c for c in ["page_path", "template", "event", "users_current", "users_previous", "users_change",
+                            "gsc_clicks", "gsc_impressions", "gsc_position"] if c in j.columns]
+        live = j[j["event"] != "Ended event"]
+        dec = live.sort_values("users_change").head(15) if "users_change" in j.columns else live.head(0)
+        gro = live.sort_values("users_change", ascending=False).head(10) if "users_change" in j.columns else live.head(0)
+        return ("Section users (sum of page users; a visitor of 2 pages counts twice):\n" + _t(sec) +
+                "\n\nBiggest falls (ended conferences excluded; users = GA4 users of the picked channels; "
+                "gsc_* = Google, current period):\n" + _t(dec, cols) +
+                "\n\nBiggest gains:\n" + _t(gro, cols))
+    block("Sections and pages", page_tables)
+
+    def queries():
+        q = fetch_gsc_query_totals(cs, ce)
+        if q.empty:
+            return ""
+        q = q[~q["query"].str.lower().str.contains("|".join(BRANDED_TERMS), regex=True, na=False)]
+        sd = q[q["position"].between(4, 15) & (q["impressions"] >= 100)].sort_values("impressions", ascending=False)
+        lowctr = q[(q["position"] <= 5) & (q["impressions"] >= 300)].assign(ctr_pct=lambda d: d["ctr"] * 100) \
+            .sort_values("ctr_pct").head(15)
+        return ("Unbranded queries at position 4-15 with 100+ impressions (closest wins):\n" +
+                _t(sd, ["query", "clicks", "impressions", "position"], 25) +
+                "\n\nUnbranded top-5 queries with the lowest CTR (title/snippet problems):\n" +
+                _t(lowctr, ["query", "clicks", "impressions", "ctr_pct", "position"], 15))
+    block("Google search queries", queries)
+
+    def ai_search():
+        from data.ai import ai_window
+        from data.gsc import fetch_gsc_ai_daily, fetch_gsc_ai_page_summary
+        w = ai_window(cs, ce)
+        if not w:
+            return ""
+        a_s, a_e, _ = w
+        ai = fetch_gsc_ai_daily(a_s, a_e)
+        allc = fetch_gsc_daily_totals(a_s, a_e)
+        ac, tc = float(ai["clicks"].sum()), float(allc["clicks"].sum())
+        ap = fetch_gsc_ai_page_summary(a_s, a_e).sort_values("ai_clicks", ascending=False)
+        return (f"Clicks from Google AI answers (AI Overviews + AI Mode): {ac:,.0f} of {tc:,.0f} Google clicks "
+                f"({ac / tc * 100 if tc else 0:.1f}%), {a_s} to {a_e}.\nTop pages in AI answers:\n" +
+                _t(ap, ["page", "ai_clicks", "ai_impressions"], 12))
+    block("Google AI answers", ai_search)
+
+    def bing_block():
+        from data import bing
+        if not bing.configured():
+            return ""
+        d = bing.load("daily")
+        cur = d[(d["date"] >= pd.Timestamp(cs)) & (d["date"] <= pd.Timestamp(ce))]
+        prv = d[(d["date"] >= pd.Timestamp(ps)) & (d["date"] <= pd.Timestamp(pe))]
+        p = bing.load("pages")
+        p = p[(p["week_end"] >= pd.Timestamp(cs)) & (p["week_end"] <= pd.Timestamp(ce))].copy()
+        p["template"] = p["page"].map(classify_template)
+        tg = p.groupby("template", as_index=False)[["clicks", "impressions"]].sum().sort_values("clicks", ascending=False)
+        c = d.tail(1)
+        crawl = bing.load("crawl")
+        idx = f"Pages in Bing index (latest): {int(crawl.iloc[-1]['in_index']):,}" if not crawl.empty else ""
+        return (f"Bing clicks {cur['clicks'].sum():,.0f} vs {prv['clicks'].sum():,.0f} "
+                f"({_pct(cur['clicks'].sum(), prv['clicks'].sum())}). {idx}\nBing clicks by template "
+                "(top weekly pages only):\n" + _t(tg, n=12))
+    block("Bing", bing_block)
+
+    def clarity_block():
+        from data import clarity
+        from tabs.clarity import _load_all, _pick_runs, _rows
+        from config import CLARITY_MIN_SESSIONS
+        data = _load_all()
+        runs = _pick_runs(data["clarity_runs"], cs, ce)
+        if runs.empty:
+            return "No Clarity collections in this range."
+        t = _rows(data["clarity_template_device"], runs["run_id"])
+        if section_filter and "All Sections" not in section_filter:
+            t = t[t["section"].isin(section_filter)]
+        allr = clarity.aggregate(t[t["Device"] == "All devices"], ["template"])
+        base = {c: (allr[c] * allr["sessions"]).sum() / allr.loc[allr[c].notna(), "sessions"].sum()
+                for c in clarity.issue_cols(allr) if allr.loc[allr[c].notna(), "sessions"].sum() > 0}
+        allr = clarity.flag_issues(allr, base, CLARITY_MIN_SESSIONS)
+        dev = clarity.aggregate(t[t["Device"] != "All devices"], ["template", "Device"])
+        dev = dev[dev["sessions"] >= CLARITY_MIN_SESSIONS]
+        keep = ["template", "sessions", "scroll_depth", "active_time"] + clarity.issue_cols(allr) + ["issues"]
+        keepd = ["template", "Device", "sessions", "scroll_depth", "active_time"] + clarity.issue_cols(dev)
+        return (f"{len(runs)} daily collections, {runs['num_days'].sum():.0f} days. Site averages: " +
+                ", ".join(f"{k} {v:.1f}%" for k, v in base.items()) +
+                "\nBy template (issues = clearly worse than site average at 95%):\n" +
+                _t(allr, [c for c in keep if c in allr.columns], 15) +
+                "\n\nBy template and device (200+ sessions only):\n" + _t(dev, [c for c in keepd if c in dev.columns], 30))
+    block("UX from Microsoft Clarity (active time in seconds; issue columns = % of sessions)", clarity_block)
+
+    if notes:
+        out.append("\n## Not available in this run\n" + "\n".join(f"- {n}" for n in notes))
+    text = "\n".join(out)
+    if len(text) > MAX_DIGEST_CHARS:
+        text = text[:MAX_DIGEST_CHARS] + "\n(digest truncated)"
+    return text
+
+
+def stream_answer(messages, digest, holder):
+    """Stream Claude's answer as text chunks. When done, holder["final"] = the full Message
+    (its content is appended to the conversation unchanged for follow-up questions)."""
+    import anthropic
+    client = anthropic.Anthropic(api_key=api_key(), max_retries=2, timeout=600)
+    # The digest is the first user block and is cached, so follow-up questions about the
+    # same digest are billed at the cache rate for it.
+    first = {"role": "user", "content": [
+        {"type": "text", "text": digest, "cache_control": {"type": "ephemeral"}},
+        {"type": "text", "text": messages[0]["content"]}]}
+    msgs = [first] + messages[1:]
+    with client.beta.messages.stream(
+        model=MODEL,
+        max_tokens=16000,
+        system=SYSTEM,
+        messages=msgs,
+        output_config={"effort": "high"},
+        betas=["server-side-fallback-2026-07-01"],
+        fallbacks="default",       # if the model declines, the API retries on a fallback model
+    ) as stream:
+        for text in stream.text_stream:
+            yield text
+        holder["final"] = stream.get_final_message()

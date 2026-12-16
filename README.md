@@ -58,10 +58,16 @@ It holds event data only: never add people's names, emails or social links (this
 Two tabs: **🅱 Bing** (Bing vs Google by page template, Bing searches, crawl/index health) and
 **🖱 UX (Clarity)** (scroll, active time and frustration signals by page template and device, with a
 "fix first" page list). History is kept in a Google Sheet shared with the service account, because
-Clarity's API only returns the last 3 days. `collector.py` fills it every 2 days (GitHub Actions
+Clarity's API only returns the last 3 days. `collector.py` fills it every day (GitHub Actions
 `.github/workflows/collect.yml`, plus a background safety net in the app). Secrets:
 `bing_api_key`, `clarity_api_token`, `data_sheet_id` (Streamlit) or the same names in capitals plus
 `GCP_SERVICE_ACCOUNT_JSON` (GitHub Actions). See docs/TECHNICAL_REFERENCE.md.
+
+### Claude advice (v3.5)
+The **🧠 Claude advice** tab sends a digest of the dashboard's numbers (for the sidebar's dates,
+channels and sections) to Claude and shows prioritized, evidence-backed actions, with follow-up
+questions. Needs the secret `anthropic_api_key`. Answers are saved to the Sheet tab
+`claude_suggestions`. The Bing tab also accepts Bing's AI Performance (Copilot citations) CSV.
 
 ### Run on your own computer
 Set `GOOGLE_APPLICATION_CREDENTIALS` to the service-account key file and, optionally,
