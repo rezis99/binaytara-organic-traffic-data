@@ -9,3 +9,4 @@ google-auth>=2.23,<3
 openpyxl<4
 xlsxwriter<4
 anthropic>=2.21,<3
+google-genai>=1.30,<5

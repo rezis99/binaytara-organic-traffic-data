@@ -10,6 +10,9 @@ Saves into the Google Sheet (secret data_sheet_id):
     clarity_source_device     traffic source x device (shows ChatGPT, Copilot, Bing ...)
   Bing, at most once a day (Bing keeps ~8 months; the Sheet keeps it forever):
     bing_daily, bing_queries, bing_pages, bing_crawl, bing_runs
+  Search Console, once per complete month (Google keeps 16 months), for analysis outside
+  the dashboard: gsc_monthly_site, gsc_monthly_pages, gsc_monthly_queries,
+  gsc_monthly_countries, README (see data/gsc_archive.py)
 
 Collection periods never overlap, so nothing is counted twice: each Clarity call asks
 for the whole days since the last collection (1-3). If more than 3 days passed, the
@@ -178,6 +181,15 @@ def collect_bing(force=False, source="app"):
     return "Bing: saved " + ", ".join(f"{k} {v}" for k, v in counts.items())
 
 
+# ── Search Console monthly archive ──────────────────────────────────────────
+
+def collect_gsc_archive(force=False, source="app"):
+    """Search Console deletes data after 16 months: copy each complete month into the Sheet
+    (see data/gsc_archive.py). Does nothing until a new month is complete."""
+    from data import gsc_archive
+    return gsc_archive.archive(now_utc=_fmt(_now()))
+
+
 # ── Entry points ───────────────────────────────────────────────────────────
 
 def run(force=False, source="app"):
@@ -185,7 +197,7 @@ def run(force=False, source="app"):
         return ["already running"]
     try:
         out = []
-        for f in (collect_clarity, collect_bing):
+        for f in (collect_clarity, collect_bing, collect_gsc_archive):
             try:
                 out.append(f(force=force, source=source))
             except Exception as e:

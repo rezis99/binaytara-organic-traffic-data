@@ -1,13 +1,18 @@
 """
-Binaytara SEO Monitor — data digest + Claude call for the "Claude advice" tab.
+Binaytara SEO Monitor — data digest + AI call for the "AI advice" tab.
 
 build_digest() turns the dashboard's own numbers (same fetchers, same caches, same
 filters) into compact text tables. Only aggregated site analytics are sent: page paths,
 search queries and counts, never anything about individual visitors.
 
-ask() streams Claude's answer. The API key is the secret `anthropic_api_key`
-(env ANTHROPIC_API_KEY). The Claude API is billed per use by Anthropic; a typical
-run costs roughly US$0.10-0.30 (see the tab for the live token count of each run).
+stream_answer() streams the answer from whichever AI has a key in Secrets:
+  - Claude: `anthropic_api_key` (env ANTHROPIC_API_KEY). Billed per use by Anthropic;
+    a typical run costs a few US cents to about US$0.30.
+  - Google Gemini: `gemini_api_key` (env GEMINI_API_KEY), from aistudio.google.com.
+    The free tier costs nothing; Google may use what is sent on the free tier to improve
+    its products (only aggregated analytics are sent). Model: secret `gemini_model`,
+    default GEMINI_MODEL.
+If both keys are set, Claude is used.
 """
 import pandas as pd
 
@@ -15,6 +20,11 @@ from auth import get_secret
 from config import BRANDED_TERMS
 
 MODEL = "claude-opus-5-5"
+GEMINI_MODEL = "gemini-2.5-flash"
+
+
+class AdvisorError(Exception):
+    """A problem the tab shows to the user as is (bad key, quota, busy...)."""
 MAX_DIGEST_CHARS = 60_000
 
 SYSTEM = """You are a senior SEO and web analytics advisor for the Binaytara Foundation (binaytara.org),
@@ -55,8 +65,21 @@ def api_key():
     return get_secret("anthropic_api_key")
 
 
+def gemini_key():
+    return get_secret("gemini_api_key")
+
+
+def provider():
+    """'claude', 'gemini' or None."""
+    return "claude" if api_key() else ("gemini" if gemini_key() else None)
+
+
+def provider_name():
+    return {"claude": "Claude", "gemini": "Gemini"}.get(provider(), "AI")
+
+
 def configured():
-    return bool(api_key())
+    return provider() is not None
 
 
 def _t(df, cols=None, n=20, floatfmt=1):
@@ -215,8 +238,20 @@ def build_digest(dates, traffic, section_filter, focus):
 
 
 def stream_answer(messages, digest, holder):
-    """Stream Claude's answer as text chunks. When done, holder["final"] = the full Message
-    (its content is appended to the conversation unchanged for follow-up questions)."""
+    """Stream the answer as text chunks. messages: [{"role": "user"|"assistant", "content": ...}].
+    When done, holder["final"] = dict(model, stop ("ok", "refusal", "max_tokens"), in_tokens,
+    out_tokens, cached_tokens, cost (US$ or None), content (to append to messages))."""
+    if provider() == "gemini":
+        yield from _stream_gemini(messages, digest, holder)
+    else:
+        yield from _stream_claude(messages, digest, holder)
+
+
+# US$ per million tokens, Claude Opus 5.5 (input, output, cache write, cache read)
+PRICE = {"in": 4.0, "out": 20.0, "cache_write": 5.0, "cache_read": 0.20}
+
+
+def _stream_claude(messages, digest, holder):
     import anthropic
     client = anthropic.Anthropic(api_key=api_key(), max_retries=2, timeout=600)
     # The digest is the first user block and is cached, so follow-up questions about the
@@ -225,15 +260,103 @@ def stream_answer(messages, digest, holder):
         {"type": "text", "text": digest, "cache_control": {"type": "ephemeral"}},
         {"type": "text", "text": messages[0]["content"]}]}
     msgs = [first] + messages[1:]
-    with client.beta.messages.stream(
-        model=MODEL,
-        max_tokens=16000,
-        system=SYSTEM,
-        messages=msgs,
-        output_config={"effort": "high"},
-        betas=["server-side-fallback-2026-07-01"],
-        fallbacks="default",       # if the model declines, the API retries on a fallback model
-    ) as stream:
-        for text in stream.text_stream:
-            yield text
-        holder["final"] = stream.get_final_message()
+    try:
+        with client.beta.messages.stream(
+            model=MODEL,
+            max_tokens=16000,
+            system=SYSTEM,
+            messages=msgs,
+            output_config={"effort": "high"},
+            betas=["server-side-fallback-2026-07-01"],
+            fallbacks="default",       # if the model declines, the API retries on a fallback model
+        ) as stream:
+            for text in stream.text_stream:
+                yield text
+            final = stream.get_final_message()
+    except anthropic.AuthenticationError:
+        raise AdvisorError("The Anthropic API key is not valid. Check `anthropic_api_key` in Secrets.")
+    except anthropic.PermissionDeniedError:
+        raise AdvisorError("The API key may not use this model, or the account has no credit left.")
+    except anthropic.RateLimitError:
+        raise AdvisorError("Claude is busy (rate limit). Try again in a minute.")
+    except anthropic.APIStatusError as e:
+        raise AdvisorError(f"Claude API error {e.status_code}: {e.message}")
+    except anthropic.APIConnectionError:
+        raise AdvisorError("Could not reach the Claude API. Try again.")
+    u = final.usage
+    g = lambda k: getattr(u, k, 0) or 0
+    cost = (g("input_tokens") * PRICE["in"] + g("output_tokens") * PRICE["out"] +
+            g("cache_creation_input_tokens") * PRICE["cache_write"] +
+            g("cache_read_input_tokens") * PRICE["cache_read"]) / 1e6
+    holder["final"] = {
+        "model": final.model, "in_tokens": g("input_tokens"), "out_tokens": g("output_tokens"),
+        "cached_tokens": g("cache_read_input_tokens"), "cost": cost, "content": final.content,
+        "stop": {"refusal": "refusal", "max_tokens": "max_tokens"}.get(final.stop_reason, "ok")}
+
+
+def _gemini_pick_model(client):
+    """Fallback when the configured model name no longer exists: newest 'flash' model."""
+    names = []
+    for m in client.models.list():
+        acts = getattr(m, "supported_actions", None) or []
+        n = (m.name or "").split("/")[-1]
+        if "generateContent" in acts and "flash" in n and "lite" not in n and "preview" not in n \
+                and "exp" not in n and "image" not in n and "tts" not in n and "live" not in n:
+            names.append(n)
+    return sorted(names)[-1] if names else None
+
+
+def _stream_gemini(messages, digest, holder):
+    from google import genai
+    from google.genai import types, errors
+    client = genai.Client(api_key=gemini_key())
+    contents = []
+    for i, m in enumerate(messages):
+        text = m["content"] if isinstance(m["content"], str) else str(m["content"])
+        if i == 0:
+            text = digest + "\n\n" + text
+        contents.append(types.Content(role="user" if m["role"] == "user" else "model",
+                                      parts=[types.Part(text=text)]))
+    cfg = types.GenerateContentConfig(system_instruction=SYSTEM, max_output_tokens=16000)
+    model = get_secret("gemini_model") or GEMINI_MODEL
+    parts, last = [], None
+    for attempt in range(2):
+        try:
+            for chunk in client.models.generate_content_stream(model=model, contents=contents, config=cfg):
+                last = chunk
+                if chunk.text:
+                    parts.append(chunk.text)
+                    yield chunk.text
+            break
+        except errors.APIError as e:
+            code = getattr(e, "code", None)
+            if code == 404 and attempt == 0 and not parts:
+                newer = _gemini_pick_model(client)
+                if newer and newer != model:
+                    model = newer
+                    continue
+            msg = (getattr(e, "message", None) or str(e))[:300]
+            if code in (400, 401, 403) and "key" in msg.lower():
+                raise AdvisorError("The Gemini API key is not valid. Check `gemini_api_key` in Secrets.")
+            if code == 429:
+                raise AdvisorError("Gemini's free-tier limit is used up for now (per minute or per day). "
+                                   "Try again later.")
+            raise AdvisorError(f"Gemini API error {code}: {msg}")
+        except Exception as e:
+            raise AdvisorError(f"Could not reach Gemini: {e}")
+    stop = "ok"
+    cand = (getattr(last, "candidates", None) or [None])[0] if last else None
+    fr = str(getattr(cand, "finish_reason", "") or "") if cand else ""
+    if "MAX_TOKENS" in fr:
+        stop = "max_tokens"
+    elif any(k in fr for k in ("SAFETY", "PROHIBITED", "BLOCKLIST", "RECITATION", "SPII")) or (
+            last is not None and getattr(getattr(last, "prompt_feedback", None), "block_reason", None)):
+        stop = "refusal"
+    if not parts and stop == "ok":
+        stop = "refusal"
+    u = getattr(last, "usage_metadata", None)
+    g = lambda k: (getattr(u, k, 0) or 0) if u else 0
+    holder["final"] = {
+        "model": model, "in_tokens": g("prompt_token_count"),
+        "out_tokens": g("candidates_token_count") + g("thoughts_token_count"),
+        "cached_tokens": g("cached_content_token_count"), "cost": None, "content": "".join(parts), "stop": stop}

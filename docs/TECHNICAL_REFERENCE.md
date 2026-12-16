@@ -285,14 +285,15 @@ Source: Bing Webmaster Tools API (secret `bing_api_key`), merged with the copy k
 
 **Copilot / Bing AI citations:** Bing's AI Performance report has no API. Upload its CSV export in the Bing tab; rows are merged into the Sheet tab `bing_ai_citations` (exact duplicates dropped), so history grows with each upload. If the file has a date column, the numeric columns are charted for the sidebar range.
 
-### Claude Advice Tab
+### AI Advice Tab
 
-On request ("Get Claude's suggestions"), `data/advisor.py` builds a text digest of this dashboard's numbers for the sidebar's dates, channels and sections: site totals, section users, the biggest falling and growing pages (ended conferences excluded), unbranded Google queries at position 4–15 and top-5 queries with the lowest CTR, Google AI-answer share and top pages, Bing totals by template, and Clarity template/device rates with their 95% flags. Only aggregated analytics are sent (paths, queries, counts). The tab shows the exact digest under "Data sent to Claude".
+On request ("Get ...'s suggestions"), `data/advisor.py` builds a text digest of this dashboard's numbers for the sidebar's dates, channels and sections: site totals, section users, the biggest falling and growing pages (ended conferences excluded), unbranded Google queries at position 4–15 and top-5 queries with the lowest CTR, Google AI-answer share and top pages, Bing totals by template, and Clarity template/device rates with their 95% flags. Only aggregated analytics are sent (paths, queries, counts). The tab shows the exact digest under "Data sent to Claude".
 
 - Model `claude-opus-5-5`, effort `high`, streamed. Server-side refusal fallbacks are on (`fallbacks="default"`). The digest is prompt-cached, so follow-up questions about the same digest cost less.
 - The system prompt makes Claude cite the numbers behind every action, never treat ended conferences as targets, ignore impression changes inside the GSC logging issue window, and never act on "not enough data" groups.
 - Secret `anthropic_api_key` (an Anthropic API key, billed per use; a claude.ai subscription does not cover it). Each run shows its token count and approximate cost (a typical run is a few US cents to about US$0.30). At most 15 requests per hour per app instance.
 - Every answer is saved to the Sheet tab `claude_suggestions` (date, range, channels, sections, focus, question, answer) and the last 5 are shown in the tab.
+- **Which AI:** Google Gemini if the secret `gemini_api_key` is set (free tier from aistudio.google.com; model from secret `gemini_model`, default `gemini-2.5-flash`, and if Google retires that name the newest stable "flash" model is picked automatically). Claude if `anthropic_api_key` is set; Claude wins if both are. On Gemini's free tier, Google may use what is sent to improve its products; only aggregated analytics are sent. Free-tier limits are per minute and per day; when used up, the tab says so.
 
 ### UX (Clarity) Tab
 
@@ -316,6 +317,21 @@ Source: Microsoft Clarity Data Export API (secret `clarity_api_token`, created b
 **Fix first:** pages with a flagged problem, sorted by Google clicks for the range (most search visitors affected first). Ended conferences are excluded. **AI assistants:** Clarity traffic sources matching ChatGPT/OpenAI, Perplexity, Copilot, Gemini, Claude, DeepSeek, You.com or Meta AI.
 
 Caveats: Clarity's time windows are UTC and rolling, so they do not line up exactly with the GA4/GSC calendar days in the sidebar. Clarity URLs are normalised the same way as GA4 paths (lowercase, no query string or trailing slash).
+
+## Search Console Monthly Archive (Google Sheet)
+
+Search Console keeps 16 months. `collector.py` (daily GitHub Action, or the app in the background) calls `data/gsc_archive.py`, which writes every complete month (last day at least 4 days old) that is not yet in the Sheet. The dashboard does not read these tabs; they are for analysis in the Sheet or after download. The Sheet's `README` tab describes every column.
+
+| Tab | One row per | Notes |
+|---|---|---|
+| `gsc_monthly_site` | month x device, plus "All devices" | days_with_data, AI-answer clicks/impressions (from 2026-05-18), note (logging issue, partial month) |
+| `gsc_monthly_pages` | month x page | full URL, host, section and template (binaytara.org only); AI-answer columns |
+| `gsc_monthly_queries` | month x query | only queries with 1+ click or 10+ impressions; branded Yes/No |
+| `gsc_monthly_countries` | month x country | |
+
+- The "All devices" row is written last and marks a month as done; a month whose rows exist without it (an interrupted run) is removed and rewritten on the next run.
+- Combining months: sum clicks and impressions; CTR = clicks / impressions; position = impression-weighted average.
+- Size: about 1.7 million cells a year (pages ~6,000 and queries ~10,000 per month). A Google Sheet holds 10 million cells, counting empty grid columns, so every tab is trimmed to its header's width. Start a second Sheet in a few years when it nears the limit.
 
 ## Export: Full Data Download
 

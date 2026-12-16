@@ -1,7 +1,8 @@
-# Saves Microsoft Clarity and Bing data into the Google Sheet on a schedule, even when
+# Saves Microsoft Clarity, Bing and monthly Search Console data into the Google Sheet on a schedule, even when
 # nobody opens the dashboard (Clarity forgets anything older than 3 days).
 # collector.py decides whether a collection is due, so extra runs are safe: Clarity and Bing
-# are collected once a day. No data is ever written to this repo.
+# are collected once a day; each complete Search Console month is archived once (Google keeps
+# only 16 months). No data is ever written to this repo.
 #
 # Needs these repository secrets (GitHub: Settings > Secrets and variables > Actions):
 #   GCP_SERVICE_ACCOUNT_JSON  the whole service-account JSON key
