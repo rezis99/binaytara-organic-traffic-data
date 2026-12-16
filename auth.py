@@ -26,11 +26,18 @@ SCOPES = [
 
 
 def get_secret(name, default=""):
-    """A secret from Streamlit secrets (`name`), else the environment variable NAME."""
+    """A secret from Streamlit secrets (`name`), else the environment variable NAME.
+    Also finds a key placed by mistake under a [section] header (e.g. below
+    [gcp_service_account]), where TOML would otherwise hide it."""
     try:
         v = st.secrets.get(name)
+        if not v:
+            for sec in st.secrets.values():
+                if hasattr(sec, "get") and not isinstance(sec, str) and sec.get(name):
+                    v = sec.get(name)
+                    break
         if v:
-            return str(v).strip()
+            return str(v).strip().strip('"').strip("'")
     except Exception:
         pass
     return os.environ.get(name.upper(), default).strip()

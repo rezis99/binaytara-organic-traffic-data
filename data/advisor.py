@@ -294,16 +294,35 @@ def _stream_claude(messages, digest, holder):
         "stop": {"refusal": "refusal", "max_tokens": "max_tokens"}.get(final.stop_reason, "ok")}
 
 
-def _gemini_pick_model(client):
-    """Fallback when the configured model name no longer exists: newest 'flash' model."""
+def _gemini_candidates(client, first):
+    """Configured model first, then the stable 'flash' models this key can use, newest first
+    (free-tier availability differs by model and changes over time)."""
     names = []
-    for m in client.models.list():
-        acts = getattr(m, "supported_actions", None) or []
-        n = (m.name or "").split("/")[-1]
-        if "generateContent" in acts and "flash" in n and "lite" not in n and "preview" not in n \
-                and "exp" not in n and "image" not in n and "tts" not in n and "live" not in n:
-            names.append(n)
-    return sorted(names)[-1] if names else None
+    try:
+        for m in client.models.list():
+            acts = getattr(m, "supported_actions", None) or []
+            n = (m.name or "").split("/")[-1]
+            if "generateContent" in acts and "flash" in n and not any(
+                    k in n for k in ("preview", "exp", "image", "tts", "live", "audio", "thinking")):
+                names.append(n)
+    except Exception:
+        pass
+    names = sorted(set(names), key=lambda n: ("lite" in n, [-int(x) if x.isdigit() else 0 for x in
+                                                            n.replace("gemini-", "").replace("-", ".").split(".")]))
+    return [first] + [n for n in names if n != first]
+
+
+def _gemini_error(e):
+    code = getattr(e, "code", None)
+    msg = (getattr(e, "message", None) or str(e)).strip()
+    return code, msg
+
+
+def _try_next_model(code, msg):
+    """Errors where another model may work: unknown model, or no free-tier quota for this one."""
+    m = msg.lower()
+    return code == 404 or (code == 429 and ("limit: 0" in m or "free_tier" in m or "free tier" in m)) \
+        or (code in (400, 403) and "model" in m and "key" not in m)
 
 
 def _stream_gemini(messages, digest, holder):
@@ -318,9 +337,10 @@ def _stream_gemini(messages, digest, holder):
         contents.append(types.Content(role="user" if m["role"] == "user" else "model",
                                       parts=[types.Part(text=text)]))
     cfg = types.GenerateContentConfig(system_instruction=SYSTEM, max_output_tokens=16000)
-    model = get_secret("gemini_model") or GEMINI_MODEL
-    parts, last = [], None
-    for attempt in range(2):
+    first = get_secret("gemini_model") or GEMINI_MODEL
+    parts, last, tried, candidates, model = [], None, [], None, first
+    while True:
+        tried.append(model)
         try:
             for chunk in client.models.generate_content_stream(model=model, contents=contents, config=cfg):
                 last = chunk
@@ -329,21 +349,26 @@ def _stream_gemini(messages, digest, holder):
                     yield chunk.text
             break
         except errors.APIError as e:
-            code = getattr(e, "code", None)
-            if code == 404 and attempt == 0 and not parts:
-                newer = _gemini_pick_model(client)
-                if newer and newer != model:
-                    model = newer
+            code, msg = _gemini_error(e)
+            if not parts and _try_next_model(code, msg):
+                if candidates is None:
+                    candidates = _gemini_candidates(client, first)
+                rest = [c for c in candidates if c not in tried]
+                if rest and len(tried) < 6:
+                    model = rest[0]
                     continue
-            msg = (getattr(e, "message", None) or str(e))[:300]
-            if code in (400, 401, 403) and "key" in msg.lower():
-                raise AdvisorError("The Gemini API key is not valid. Check `gemini_api_key` in Secrets.")
+            if code in (400, 401, 403) and ("api key" in msg.lower() or "api_key" in msg.lower()):
+                raise AdvisorError("Google says the Gemini API key is not valid. Check `gemini_api_key` in "
+                                   f"Secrets (no spaces or extra quotes).\n\nGoogle's message: {msg[:400]}")
             if code == 429:
-                raise AdvisorError("Gemini's free-tier limit is used up for now (per minute or per day). "
-                                   "Try again later.")
-            raise AdvisorError(f"Gemini API error {code}: {msg}")
+                raise AdvisorError("Gemini's free-tier limit was reached (models tried: " + ", ".join(tried) +
+                                   f"). Try again later.\n\nGoogle's message: {msg[:400]}")
+            raise AdvisorError(f"Gemini API error {code} (models tried: {', '.join(tried)}).\n\n"
+                               f"Google's message: {msg[:400]}")
+        except AdvisorError:
+            raise
         except Exception as e:
-            raise AdvisorError(f"Could not reach Gemini: {e}")
+            raise AdvisorError(f"Could not reach Gemini: {type(e).__name__}: {str(e)[:400]}")
     stop = "ok"
     cand = (getattr(last, "candidates", None) or [None])[0] if last else None
     fr = str(getattr(cand, "finish_reason", "") or "") if cand else ""
@@ -360,3 +385,26 @@ def _stream_gemini(messages, digest, holder):
         "model": model, "in_tokens": g("prompt_token_count"),
         "out_tokens": g("candidates_token_count") + g("thoughts_token_count"),
         "cached_tokens": g("cached_content_token_count"), "cost": None, "content": "".join(parts), "stop": stop}
+
+
+def diagnose():
+    """For the tab's 'Check the AI connection' box: which keys are found, and a tiny test call."""
+    out = {"anthropic_api_key found": bool(api_key()), "gemini_api_key found": bool(gemini_key()),
+           "AI used": provider_name()}
+    if gemini_key():
+        k = gemini_key()
+        out["gemini key looks like"] = f"{k[:4]}... ({len(k)} characters)"
+        try:
+            import google.genai
+            out["google-genai library"] = google.genai.__version__
+        except Exception as e:
+            out["google-genai library"] = f"NOT INSTALLED: {e}"
+            return out
+        holder = {}
+        try:
+            text = "".join(_stream_gemini([{"role": "user", "content": "Reply with the single word OK."}], "Test.",
+                                          holder))
+            out["test call"] = f"worked, model {holder['final']['model']}: {text.strip()[:50]!r}"
+        except AdvisorError as e:
+            out["test call"] = f"failed: {e}"
+    return out
