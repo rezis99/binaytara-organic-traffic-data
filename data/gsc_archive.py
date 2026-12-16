@@ -43,6 +43,7 @@ README = [
     ["How to combine months", "Add up clicks and impressions. CTR = total clicks / total impressions. Position = sum(position x impressions) / total impressions.", ""],
     ["Data caveat", f"Impressions, CTR and position are unreliable from {GSC_LOGGING_ISSUE[0]} to {GSC_LOGGING_ISSUE[1]} (a Google logging issue); clicks are fine. Affected months say so in the note column.", ""],
     ["Clarity / Bing tabs", "clarity_* tabs: Microsoft Clarity UX data per collection (about 24 h each, UTC). bing_* tabs: Bing Webmaster data (daily, or weekly for pages/queries).", ""],
+    ["_app_cache (hidden)", "Saved copies of Google answers so the dashboard opens quickly after a restart. Not for analysis; it empties itself when it reaches about 20 MB.", ""],
     ["Editing", "Do not edit, sort or rename these tabs: the dashboard and the collector read them by column name. Copy data to another file to work on it.", ""],
 ]
 
@@ -67,8 +68,18 @@ def last_complete_month(today=None):
 
 
 def _rows(dims, start, end, extra=None):
-    from data.gsc import _paginate
-    return _paginate(dims, start, end, ROW_LIMIT, extra)
+    """Straight from Google (not via the answer store: archive answers are big and used once)."""
+    from data.gsc import _query_api
+    out, start_row = [], 0
+    while True:
+        body = {"startDate": start, "endDate": end, "dimensions": dims, "rowLimit": ROW_LIMIT, "startRow": start_row}
+        if extra:
+            body.update(extra)
+        rows = _query_api(body)
+        out.extend(rows)
+        if len(rows) < ROW_LIMIT:
+            return out
+        start_row += ROW_LIMIT
 
 
 def _frame(rows, names, position=True):

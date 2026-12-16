@@ -11,6 +11,13 @@ from config import (
 
 st.set_page_config(page_title="Binaytara SEO Monitor", page_icon="📊",
                    layout="wide", initial_sidebar_state="expanded")
+
+# Keep saved Google answers in the Google Sheet too, so a reboot does not start from empty.
+try:
+    from data import sheet_cache as _sheet_cache
+    _sheet_cache.enable()
+except Exception:
+    pass
 st.markdown(f"""<style>
 .stMetric {{ background:{BRAND_NAVY}08; padding:12px 16px; border-radius:8px; border-left:4px solid {BRAND_NAVY}; }}
 .stTabs [data-baseweb="tab"] {{ padding:8px 18px; font-weight:500; }}
@@ -111,8 +118,12 @@ with st.sidebar:
     st.caption(f"Data as of: {safe_end} (recent {DATA_LAG_DAYS} days excluded)")
     try:
         from data.store import summary as _store_summary
+        from data import sheet_cache as _sc
         _n, _mb, _ = _store_summary()
-        st.caption(f"Saved on disk: {_n:,} Google answers ({_mb:.1f} MB), reused instead of re-fetching")
+        _sn, _ = _sc.stats()
+        st.caption(f"Saved: {_n:,} Google answers on disk ({_mb:.1f} MB)"
+                   + (f", {_sn:,} in the Google Sheet (kept after restarts)" if _sn is not None else "")
+                   + ", reused instead of re-fetching")
     except Exception:
         pass
 
@@ -204,36 +215,25 @@ try:
 except Exception:
     pass
 
-tab1,tab2,tab_ai,tab3,tab4,tab5,tab_bing,tab_ux,tab_claude = st.tabs([
-    "📈 Overview","🔎 Search Performance","🤖 AI Search","📄 Pages","🧭 Keyword Deep Dive","💡 Opportunities",
-    "🅱 Bing","🖱 UX (Clarity)","🧠 AI advice"])
-with tab1:
-    from tabs.overview import render as r1
-    _run_tab(r1, dates, traffic, section_filter, controls)
-with tab2:
-    from tabs.search_performance import render as r2
-    _run_tab(r2, dates, traffic, section_filter, controls)
-with tab_ai:
-    from tabs.ai_search import render as r_ai
-    _run_tab(r_ai, dates, traffic, section_filter, controls)
-with tab3:
-    from tabs.pages import render as r3
-    _run_tab(r3, dates, traffic, section_filter, controls)
-with tab4:
-    from tabs.keywords import render as r4
-    _run_tab(r4, dates, traffic, section_filter)
-with tab5:
-    from tabs.opportunities import render as r5
-    _run_tab(r5, dates, traffic, section_filter, controls)
-with tab_bing:
-    from tabs.bing import render as r_bing
-    _run_tab(r_bing, dates, traffic, section_filter, controls)
-with tab_ux:
-    from tabs.clarity import render as r_ux
-    _run_tab(r_ux, dates, traffic, section_filter, controls)
-with tab_claude:
-    from tabs.advisor import render as r_claude
-    _run_tab(r_claude, dates, traffic, section_filter, controls)
+# Only the open tab is computed (tabs report .open when on_change is set), so a page load
+# fetches what one tab needs instead of all nine.
+TABS = [
+    ("📈 Overview", "tabs.overview", True), ("🔎 Search Performance", "tabs.search_performance", True),
+    ("🤖 AI Search", "tabs.ai_search", True), ("📄 Pages", "tabs.pages", True),
+    ("🧭 Keyword Deep Dive", "tabs.keywords", False), ("💡 Opportunities", "tabs.opportunities", True),
+    ("🅱 Bing", "tabs.bing", True), ("🖱 UX (Clarity)", "tabs.clarity", True), ("🧠 AI advice", "tabs.advisor", True),
+]
+_containers = st.tabs([t[0] for t in TABS], key="main_tab", on_change="rerun")
+for (_label, _module, _with_controls), _tab in zip(TABS, _containers):
+    if not _tab.open:
+        continue
+    with _tab:
+        import importlib
+        _render = importlib.import_module(_module).render
+        if _with_controls:
+            _run_tab(_render, dates, traffic, section_filter, controls)
+        else:
+            _run_tab(_render, dates, traffic, section_filter)
 
 # ── Export All ────────────────────────────────────────────────────
 st.divider()

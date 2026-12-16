@@ -333,6 +333,14 @@ Search Console keeps 16 months. `collector.py` (daily GitHub Action, or the app 
 - Combining months: sum clicks and impressions; CTR = clicks / impressions; position = impression-weighted average.
 - Size: about 1.7 million cells a year (pages ~6,000 and queries ~10,000 per month). A Google Sheet holds 10 million cells, counting empty grid columns, so every tab is trimmed to its header's width. Start a second Sheet in a few years when it nears the limit.
 
+## Speed and Storage (v3.7)
+
+- **Lazy tabs:** `st.tabs(..., key="main_tab", on_change="rerun")`; only the tab whose `.open` is true runs. Measured on the 7-day default: first load after a restart 39 s → about 15–23 s; later loads 22 s → 13 s.
+- **Answer store, two levels:** `data/store.py` (disk, wiped by a Streamlit Cloud reboot) and `data/sheet_cache.py` (hidden Sheet tab `_app_cache`: key, kind, saved_utc, part, parts, data = gzip+base64 split into 45,000-character cells). The tab is read in one request per app process; new answers are appended by a background thread in batches. Over ~20 MB the tab is emptied and refills. Errors switch it off for 10 minutes; the app then calls Google as before. Only app.py enables it, so the collector and the Search Console archive never write there.
+- **Bing tabs:** each run appends rows that are at least 3 days old and not yet stored (Bing's top ~100 per week differs slightly between calls, so coverage grows). If stored rows from the last 10 days differ from Bing's numbers, the tab is rewritten.
+- **Safe rewrite (`sheets.replace_tab`):** new rows are written over the old ones, then the leftover tail is cleared and the grid trimmed, so a failure never leaves a tab empty.
+- **Grid size:** new tabs are created 2 rows high and as wide as their header; appends add exact rows. `sheets.fit_all()` trimmed the older tabs once (2.0M → 1.67M cells).
+
 ## Export: Full Data Download
 
 The "Generate full export" button at the bottom of the dashboard produces a single .xlsx Excel file containing up to 16 sheets. Every sheet has a metadata header in row 1 (date range, channels, generation date). Here is what each sheet contains:

@@ -7,6 +7,9 @@ The next time anyone asks for the same thing, even after the app restarts, it
 is read from disk instead of calling Google again. Recent days are never
 stored, because Google still revises them.
 
+A second copy goes to a hidden tab of the Google Sheet (data/sheet_cache.py), switched on
+by app.py, so a Streamlit Cloud reboot (which empties the folder) does not start from empty.
+
 Where the files go (first one that is set wins):
   1. environment variable BINAYTARA_DATA_DIR  (e.g. D:\\Binaytara Traffic Data)
   2. secret `data_dir` in .streamlit/secrets.toml
@@ -56,27 +59,45 @@ def is_final(end):
         return False
 
 
+def _hash(request):
+    return hashlib.sha1(json.dumps(request, sort_keys=True, default=str).encode("utf-8")).hexdigest()
+
+
 def _path(kind, request):
-    key = json.dumps(request, sort_keys=True, default=str)
-    h = hashlib.sha1(key.encode("utf-8")).hexdigest()
+    h = _hash(request)
     return os.path.join(data_dir(), "api_cache", kind, h[:2], h + ".json.gz")
 
 
 def get(kind, request):
-    """Stored rows for this request, or None if not stored (or unreadable)."""
+    """Stored rows for this request, or None if not stored (or unreadable).
+    Looks on disk first, then in the Google Sheet copy (data/sheet_cache.py)."""
     try:
         p = _path(kind, request)
-        if not os.path.exists(p):
-            return None
-        with gzip.open(p, "rt", encoding="utf-8") as f:
-            return json.load(f)["rows"]
+        if os.path.exists(p):
+            with gzip.open(p, "rt", encoding="utf-8") as f:
+                return json.load(f)["rows"]
+    except Exception:
+        pass
+    try:
+        from data import sheet_cache
+        rows = sheet_cache.get(f"{kind}:{_hash(request)}")
+        if rows is not None:
+            put(kind, request, rows, to_sheet=False)
+        return rows
     except Exception:
         return None
 
 
-def put(kind, request, rows):
-    """Save rows for this request. Silently does nothing on any error."""
+def put(kind, request, rows, to_sheet=True):
+    """Save rows for this request (on disk, and in the Sheet copy when the app has
+    switched it on). Silently does nothing on any error."""
     global _writes
+    if to_sheet:
+        try:
+            from data import sheet_cache
+            sheet_cache.put(f"{kind}:{_hash(request)}", kind, rows)
+        except Exception:
+            pass
     try:
         p = _path(kind, request)
         os.makedirs(os.path.dirname(p), exist_ok=True)

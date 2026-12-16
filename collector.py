@@ -171,14 +171,56 @@ def collect_bing(force=False, source="app"):
             return "Bing: not due"
     counts = {}
     for kind, (tab, keys) in bing.TABS.items():
-        old = sheets.read_tab(tab)
-        new = bing._LIVE[kind]()
-        merged = bing.merge(old, new, keys)
-        if not merged.empty:
-            counts[kind] = sheets.replace_tab(tab, merged)
+        counts[kind] = _save_bing(sheets, bing, tab, keys, bing._LIVE[kind]())
     sheets.append_rows("bing_runs", pd.DataFrame([{
         "collected_at_utc": _fmt(_now()), **{f"{k}_rows": v for k, v in counts.items()}, "source": source}]))
-    return "Bing: saved " + ", ".join(f"{k} {v}" for k, v in counts.items())
+    return "Bing: new rows " + ", ".join(f"{k} {v}" for k, v in counts.items())
+
+
+BING_FINAL_DAYS = 3          # Bing still revises the newest days; store only older ones
+
+
+def _norm_keys(df, keys):
+    k = df[keys].copy()
+    k[keys[0]] = pd.to_datetime(k[keys[0]], errors="coerce").dt.strftime("%Y-%m-%d")
+    for c in keys[1:]:
+        k[c] = k[c].astype(str)
+    return k.apply(tuple, axis=1)
+
+
+def _save_bing(sheets, bing, tab, keys, new):
+    """Add only rows that are final and not yet in the tab (append, no rewrite). Rewrites
+    the tab only when stored rows from the last 10 days differ from Bing's numbers (rows
+    saved before they were final), using the safe replace."""
+    if new is None or new.empty:
+        return 0
+    date_col = keys[0]
+    new = new.copy()
+    new[date_col] = pd.to_datetime(new[date_col], errors="coerce")
+    cutoff = pd.Timestamp(_now().date()) - pd.Timedelta(days=BING_FINAL_DAYS)
+    final = new[new[date_col] <= cutoff]
+    old = sheets.read_tab(tab)
+    if old.empty:
+        return sheets.append_rows(tab, final.sort_values(keys))
+    old_dates = pd.to_datetime(old[date_col], errors="coerce")
+    stale = bool((old_dates > cutoff).any())
+    recent = final[final[date_col] > cutoff - pd.Timedelta(days=10)]
+    if not stale and not recent.empty:
+        o = old.assign(_k=_norm_keys(old, keys)).set_index("_k")
+        r = recent.assign(_k=_norm_keys(recent, keys)).set_index("_k")
+        both = r.index.intersection(o.index)
+        vals = [c for c in r.columns if c not in keys and c in o.columns]
+        if len(both) and vals:
+            a = r.loc[both, vals].apply(pd.to_numeric, errors="coerce").fillna(0).round(4)
+            b = o.loc[both, vals].apply(pd.to_numeric, errors="coerce").fillna(0).round(4)
+            stale = bool((a.values != b.values).any())
+    if stale:
+        merged = bing.merge(old[old_dates <= cutoff], final, keys)
+        sheets.replace_tab(tab, merged)
+        return len(merged)
+    have = set(_norm_keys(old, keys))
+    add = final[~_norm_keys(final, keys).isin(have)]
+    return sheets.append_rows(tab, add.sort_values(keys)) if not add.empty else 0
 
 
 # ── Search Console monthly archive ──────────────────────────────────────────

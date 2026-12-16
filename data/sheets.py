@@ -39,8 +39,9 @@ def _ensure_tab(name, ncols=None):
     tabs = {s["properties"]["title"]: s["properties"] for s in meta.get("sheets", [])}
     if name not in tabs:
         props = {"title": name}
+        props["gridProperties"] = {"rowCount": 2}     # appends add rows as needed
         if ncols:
-            props["gridProperties"] = {"columnCount": max(1, ncols)}
+            props["gridProperties"]["columnCount"] = max(1, ncols)
         _exec(sheets_service().spreadsheets().batchUpdate(
             spreadsheetId=sheet_id(), body={"requests": [{"addSheet": {"properties": props}}]}))
     elif ncols and tabs[name].get("gridProperties", {}).get("columnCount") != ncols:
@@ -161,15 +162,86 @@ def append_rows(name, df):
     return len(df)
 
 
+def _grid(name):
+    meta = _exec(sheets_service().spreadsheets().get(
+        spreadsheetId=sheet_id(), fields="sheets.properties(title,sheetId,gridProperties)"))
+    for s in meta.get("sheets", []):
+        if s["properties"]["title"] == name:
+            return s["properties"]
+    return None
+
+
+def _set_rows(gid, nrows):
+    _exec(sheets_service().spreadsheets().batchUpdate(spreadsheetId=sheet_id(), body={"requests": [{
+        "updateSheetProperties": {"properties": {"sheetId": gid, "gridProperties": {"rowCount": max(2, nrows)}},
+                                  "fields": "gridProperties.rowCount"}}]}))
+
+
 def replace_tab(name, df):
-    """Overwrite the tab with df (used for Bing history after merging old + new rows)."""
-    _ensure_tab(name, len(df.columns))
-    svc = sheets_service().spreadsheets().values()
-    _exec(svc.clear(spreadsheetId=sheet_id(), range=f"'{name}'"))
+    """Overwrite the tab with df. The new rows are written over the old ones first and only
+    then is the leftover tail removed, so a failure part way never leaves the tab empty."""
+    width = max(len(df.columns), 1)
+    _ensure_tab(name)
+    props = _grid(name)
+    gp = props.get("gridProperties", {})
+    old_cols = gp.get("columnCount", width)
     values = [list(df.columns)] + _clean(df)
-    _exec(svc.update(spreadsheetId=sheet_id(), range=f"'{name}'!A1", valueInputOption="RAW",
-               body={"values": values[:CHUNK_ROWS + 1]}))
-    for i in range(CHUNK_ROWS + 1, len(values), CHUNK_ROWS):
-        _exec(svc.append(spreadsheetId=sheet_id(), range=f"'{name}'!A1", valueInputOption="RAW",
-                   insertDataOption="INSERT_ROWS", body={"values": values[i:i + CHUNK_ROWS]}))
+    if gp.get("rowCount", 0) < len(values) or old_cols < width:
+        _exec(sheets_service().spreadsheets().batchUpdate(spreadsheetId=sheet_id(), body={"requests": [{
+            "updateSheetProperties": {"properties": {"sheetId": props["sheetId"], "gridProperties": {
+                "rowCount": max(gp.get("rowCount", 0), len(values)), "columnCount": max(old_cols, width)}},
+                "fields": "gridProperties.rowCount,gridProperties.columnCount"}}]}))
+    svc = sheets_service().spreadsheets().values()
+    for i in range(0, len(values), CHUNK_ROWS):
+        _exec(svc.update(spreadsheetId=sheet_id(), range=f"'{name}'!A{i + 1}", valueInputOption="RAW",
+                         body={"values": values[i:i + CHUNK_ROWS]}))
+    _exec(svc.clear(spreadsheetId=sheet_id(), range=f"'{name}'!A{len(values) + 1}:ZZ"))   # old tail
+    fit(name, len(values), width)
     return len(df)
+
+
+def fit(name, nrows=None, ncols=None):
+    """Trim the tab's grid to its data (empty rows and columns count toward the Sheet's
+    10 million cells). nrows/ncols default to the data size found in the tab."""
+    props = _grid(name)
+    if not props:
+        return
+    svc = sheets_service().spreadsheets().values()
+    if ncols is None:
+        head = _exec(svc.get(spreadsheetId=sheet_id(), range=f"'{name}'!1:1")).get("values", [[]])
+        ncols = len(head[0]) if head and head[0] else 1
+    if nrows is None:
+        col = _exec(svc.get(spreadsheetId=sheet_id(), range=f"'{name}'!A:A")).get("values", [])
+        nrows = len(col)
+    gp = props.get("gridProperties", {})
+    want_rows, want_cols = max(2, nrows), max(1, ncols)
+    if gp.get("rowCount") == want_rows and gp.get("columnCount") == want_cols:
+        return
+    _exec(sheets_service().spreadsheets().batchUpdate(spreadsheetId=sheet_id(), body={"requests": [{
+        "updateSheetProperties": {"properties": {"sheetId": props["sheetId"], "gridProperties": {
+            "rowCount": want_rows, "columnCount": want_cols}},
+            "fields": "gridProperties.rowCount,gridProperties.columnCount"}}]}))
+
+
+APP_TABS = ("clarity_", "bing_daily", "bing_queries", "bing_pages", "bing_crawl", "bing_runs",
+            "gsc_monthly_", "claude_suggestions", "README")
+
+
+def fit_all():
+    """One-off tidy-up (new tabs are created at the right size and appends add exact rows):
+    fit() the tabs this app writes (column A always filled). Tabs people made themselves,
+    the uploaded Copilot CSV and the hidden cache are left alone. Returns cells before/after."""
+    meta = _exec(sheets_service().spreadsheets().get(
+        spreadsheetId=sheet_id(), fields="sheets.properties(title,gridProperties)"))
+    before = after = 0
+    for s in meta.get("sheets", []):
+        title = s["properties"]["title"]
+        g = s["properties"].get("gridProperties", {})
+        before += g.get("rowCount", 0) * g.get("columnCount", 0)
+        if not title.startswith(APP_TABS):
+            after += g.get("rowCount", 0) * g.get("columnCount", 0)
+            continue
+        fit(title)
+        g2 = (_grid(title) or {}).get("gridProperties", {})
+        after += g2.get("rowCount", 0) * g2.get("columnCount", 0)
+    return before, after
