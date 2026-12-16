@@ -51,6 +51,22 @@ def classify_section(path: str) -> str:
     return DEFAULT_SECTION
 
 
+_TEMPLATE_RX = None
+
+
+def classify_template(path: str) -> str:
+    """Page template (config.TEMPLATES, first match wins), e.g. 'TCN article'."""
+    global _TEMPLATE_RX
+    from config import TEMPLATES, OTHER_TEMPLATE
+    if _TEMPLATE_RX is None:
+        _TEMPLATE_RX = [(name, re.compile(rx)) for name, _, rx in TEMPLATES]
+    p = normalize_path(path)
+    for name, rx in _TEMPLATE_RX:
+        if rx.search(p):
+            return name
+    return OTHER_TEMPLATE
+
+
 def strip_domain(url: str) -> str:
     """Convert a full GSC URL to a GA4-style normalized path."""
     return normalize_path(url)

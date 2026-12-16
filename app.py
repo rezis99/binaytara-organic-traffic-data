@@ -196,8 +196,17 @@ def _run_tab(render, *args):
         with st.expander("Details"):
             import traceback; st.code(traceback.format_exc())
 
-tab1,tab2,tab_ai,tab3,tab4,tab5 = st.tabs([
-    "📈 Overview","🔎 Search Performance","🤖 AI Search","📄 Pages","🧭 Keyword Deep Dive","💡 Opportunities"])
+# Clarity + Bing history: saved to the Google Sheet in a background thread when due
+# (Clarity forgets anything older than 3 days). Never blocks or breaks the page.
+try:
+    from collector import run_in_background_if_due
+    run_in_background_if_due()
+except Exception:
+    pass
+
+tab1,tab2,tab_ai,tab3,tab4,tab5,tab_bing,tab_ux = st.tabs([
+    "📈 Overview","🔎 Search Performance","🤖 AI Search","📄 Pages","🧭 Keyword Deep Dive","💡 Opportunities",
+    "🅱 Bing","🖱 UX (Clarity)"])
 with tab1:
     from tabs.overview import render as r1
     _run_tab(r1, dates, traffic, section_filter, controls)
@@ -216,6 +225,12 @@ with tab4:
 with tab5:
     from tabs.opportunities import render as r5
     _run_tab(r5, dates, traffic, section_filter, controls)
+with tab_bing:
+    from tabs.bing import render as r_bing
+    _run_tab(r_bing, dates, traffic, section_filter, controls)
+with tab_ux:
+    from tabs.clarity import render as r_ux
+    _run_tab(r_ux, dates, traffic, section_filter, controls)
 
 # ── Export All ────────────────────────────────────────────────────
 st.divider()
@@ -349,6 +364,30 @@ if st.button("📥 Generate full export", width='stretch'):
                     if "ai_clicks_prev" in ai_pages.columns:
                         keep |= ai_pages["ai_clicks_prev"] > 0
                     sheets["AI Pages"] = ai_pages[keep]
+
+            # Sheets: Bing (daily site totals + weekly pages in range)
+            try:
+                from data import bing as _bing
+                if _bing.configured():
+                    bd = _bing.load("daily")
+                    bd = bd[(bd["date"] >= pd.Timestamp(cs)) & (bd["date"] <= pd.Timestamp(ce))]
+                    if not bd.empty: sheets["Bing Daily"] = bd
+                    bp = _bing.load("pages")
+                    bp = bp[(bp["week_end"] >= pd.Timestamp(cs)) & (bp["week_end"] <= pd.Timestamp(ce))]
+                    if not bp.empty: sheets["Bing Pages Weekly"] = bp
+            except Exception as ex_b:
+                st.caption(f"Bing sheets skipped: {ex_b}")
+
+            # Sheet: Clarity template x device rows for collections in range
+            try:
+                from tabs.clarity import _load_all, _pick_runs, _rows
+                _cl = _load_all()
+                _cr = _pick_runs(_cl["clarity_runs"], cs, ce)
+                if not _cr.empty:
+                    _ct = _rows(_cl["clarity_template_device"], _cr["run_id"])
+                    if not _ct.empty: sheets["Clarity Templates x Device"] = _ct
+            except Exception as ex_c:
+                st.caption(f"Clarity sheet skipped: {ex_c}")
 
             # Sheet 11: Previous period page data (for AI comparison)
             if show_comparison:

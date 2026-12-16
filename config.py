@@ -15,6 +15,30 @@ SECTIONS = [
 ]
 DEFAULT_SECTION = "Main Site"
 
+# Page templates (finer than sections; first match wins). Used to judge pages that
+# share a layout together, e.g. every TCN article, instead of page by page.
+# (name, section, regex on the normalized path)
+TEMPLATES = [
+    ("Home",                 "Main Site",   r"^/$"),
+    ("TCN article",          "TCN",         r"^/cancernews/article/"),
+    ("TCN contributor",      "TCN",         r"^/cancernews/contributors/"),
+    ("TCN hub & lists",      "TCN",         r"^/cancernews(/|$)"),
+    ("Journal article",      "Journal",     r"^/journal/article/"),
+    ("Journal hub & lists",  "Journal",     r"^/journal(/|$)"),
+    ("Conference speaker",   "Conferences", r"^/projects/conferences/speakers(/|$)"),
+    ("Conference hub",       "Conferences", r"^/projects/conferences$"),
+    ("Conference page",      "Conferences", r"^/projects/conferences/"),
+    ("OncoBlast course",     "OncoBlast",   r"^/projects/oncoblast/courses/"),
+    ("OncoBlast hub & other","OncoBlast",   r"^/projects/oncoblast(/|$)"),
+    ("Conference app (reg/CFP)", "Main Site", r"^/conference(/|$)"),
+    ("News post",            "Main Site",   r"^/news/[^/]+/"),
+    ("About & team",         "Main Site",   r"^/about(/|$)"),
+    ("Awards & grants",      "Main Site",   r"award|grant"),
+    ("Donate & support",     "Main Site",   r"donat|support|fundrais|volunteer"),
+    ("Careers",              "Main Site",   r"^/careers(/|$)"),
+]
+OTHER_TEMPLATE = "Other main-site page"
+
 SECTION_COLORS = {
     "TCN": "#1B3A6B", "Journal": "#2E8B57", "Conferences": "#C77C2E",
     "OncoBlast": "#7E4E9B", "Main Site": "#5F6B7A",
@@ -67,6 +91,25 @@ CACHE_MAX_ENTRIES = 5  # per function; prevents filter-change memory buildup
 # data_dir, or .data_cache next to app.py. Oldest files are deleted above STORE_MAX_MB.
 STORE_FINAL_AFTER_DAYS = 5
 STORE_MAX_MB = 500
+
+# ── Bing Webmaster Tools + Microsoft Clarity (stored in a Google Sheet) ──
+# Secrets (Streamlit "Secrets" box, or environment variables of the same name in
+# capitals when running locally / in GitHub Actions):
+#   bing_api_key, clarity_api_token, data_sheet_id
+# The Sheet ID stays in secrets, never in this public repo.
+BING_SITE_URL = "https://binaytara.org/"
+CLARITY_COLLECT_EVERY_DAYS = 2   # collect when this many days passed since the last collection
+CLARITY_MAX_DAYS = 3             # the API only returns the last 1-3 days
+# One API call each per collection (Clarity allows 10 calls per project per day).
+CLARITY_QUERIES = {
+    "url":            ["URL"],
+    "url_device":     ["URL", "Device"],
+    "channel_device": ["Channel", "Device"],
+    "source_device":  ["Source", "Device"],
+}
+CLARITY_MIN_SESSIONS = 200       # fewer sessions than this: "not enough data", never flagged
+CLARITY_PAGE_MIN_SESSIONS = 30   # per-page rows need at least this many sessions to be judged
+AI_SOURCES = ["chatgpt", "openai", "perplexity", "copilot", "gemini", "claude", "deepseek", "you.com", "meta.ai"]
 
 GA4_ROW_LIMIT = 100_000
 GSC_ROW_LIMIT = 25_000
