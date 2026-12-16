@@ -179,7 +179,8 @@ def _set_rows(gid, nrows):
 
 def replace_tab(name, df):
     """Overwrite the tab with df. The new rows are written over the old ones first and only
-    then is the leftover tail removed, so a failure part way never leaves the tab empty."""
+    then is the grid shrunk to the new size (which removes the old leftover rows), so a
+    failure part way never leaves the tab empty."""
     width = max(len(df.columns), 1)
     _ensure_tab(name)
     props = _grid(name)
@@ -195,8 +196,7 @@ def replace_tab(name, df):
     for i in range(0, len(values), CHUNK_ROWS):
         _exec(svc.update(spreadsheetId=sheet_id(), range=f"'{name}'!A{i + 1}", valueInputOption="RAW",
                          body={"values": values[i:i + CHUNK_ROWS]}))
-    _exec(svc.clear(spreadsheetId=sheet_id(), range=f"'{name}'!A{len(values) + 1}:ZZ"))   # old tail
-    fit(name, len(values), width)
+    fit(name, len(values), width)     # shrinking the grid removes the old rows/columns past the new data
     return len(df)
 
 

@@ -20,6 +20,7 @@ before: this module never breaks the app. It is switched on by app.py only, so t
 collector (GitHub Actions) never writes here.
 """
 import base64
+import calendar
 import gzip
 import json
 import queue
@@ -86,10 +87,19 @@ def _ensure_tab():
                       body={"values": [HEADER]}).execute()
 
 
+def _epoch(s):
+    try:
+        return calendar.timegm(time.strptime(str(s), "%Y-%m-%d %H:%M:%S"))
+    except Exception:
+        return 0
+
+
 def _load_index():
     """Read the whole tab in one request, once per app process (one request is much faster
-    than one per answer). Keeps each answer's text in memory until it is used."""
+    than one per answer). Answers older than STORE_MAX_AGE_DAYS are ignored (and saved again
+    when re-fetched); if a key was saved more than once, the newest complete copy wins."""
     global _index, _rows_used
+    from config import STORE_MAX_AGE_DAYS
     with _lock:
         if _index is not None:
             return _index
@@ -99,17 +109,20 @@ def _load_index():
                                       valueRenderOption="UNFORMATTED_VALUE").execute()
             vals = res.get("values", [])
             used = len(vals)
-            parts = {}
+            copies = {}                               # (key, saved) -> [first_row, parts, [chunks]]
             for i, r in enumerate(vals):
                 k = r[0] if r else ""
                 if not k:
                     continue
-                if k not in idx:
-                    idx[k] = (i + 2, int(r[4]) if len(r) > 4 and str(r[4]).isdigit() else 1)
-                parts.setdefault(k, []).append(str(r[5]) if len(r) > 5 else "")
-            for k, chunks in parts.items():
-                if len(chunks) == idx[k][1]:
-                    _data[k] = "".join(chunks)
+                saved = str(r[2]) if len(r) > 2 else ""
+                c = copies.setdefault((k, saved), [i + 2, int(r[4]) if len(r) > 4 and str(r[4]).isdigit() else 1, []])
+                c[2].append(str(r[5]) if len(r) > 5 else "")
+            oldest_ok = time.time() - STORE_MAX_AGE_DAYS * 86400
+            for (k, saved), (first, parts, chunks) in sorted(copies.items(), key=lambda x: x[0][1]):
+                ep = _epoch(saved)
+                if len(chunks) == parts and ep >= oldest_ok:
+                    idx[k] = (first, parts)           # sorted by time: newest wins
+                    _data[k] = ("".join(chunks), ep)
         except Exception as e:
             if "Unable to parse range" not in str(e):      # tab not created yet = empty
                 _fail()
@@ -120,15 +133,16 @@ def _load_index():
 
 
 def get(key):
-    """Rows for this key from the Sheet copy, or None."""
+    """(rows, saved time as epoch seconds) for this key from the Sheet copy, or None."""
     if not active():
         return None
     try:
         _load_index()
-        data = _data.pop(key, None)                   # handed to the disk store, then freed
-        if data is None:
+        hit = _data.pop(key, None)                    # handed to the disk store, then freed
+        if hit is None:
             return None
-        return json.loads(gzip.decompress(base64.b64decode(data)).decode("utf-8"))
+        data, ep = hit
+        return json.loads(gzip.decompress(base64.b64decode(data)).decode("utf-8")), ep
     except Exception:
         return None
 

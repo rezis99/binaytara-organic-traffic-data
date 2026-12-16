@@ -199,4 +199,6 @@ def compare_queries(page_url, cs, ce, ps, pe):
     df = pd.DataFrame(result)
     so = {"Lost":0,"Retained":1,"New":2}
     df["_s"] = df["status"].map(so)
-    return df.sort_values(["_s","clicks_change"], ascending=[True,True]).drop(columns=["_s"]).reset_index(drop=True)
+    # Ties broken by impressions change, then query text: same data -> same order every time.
+    return (df.sort_values(["_s","clicks_change","impr_change","query"], ascending=[True,True,True,True],
+                           kind="mergesort").drop(columns=["_s"]).reset_index(drop=True))

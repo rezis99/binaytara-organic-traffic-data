@@ -27,7 +27,7 @@ import threading
 import time
 from datetime import date, timedelta
 
-from config import STORE_FINAL_AFTER_DAYS, STORE_MAX_MB
+from config import STORE_FINAL_AFTER_DAYS, STORE_MAX_MB, STORE_MAX_AGE_DAYS
 
 _lock = threading.Lock()
 _writes = 0
@@ -73,16 +73,22 @@ def get(kind, request):
     Looks on disk first, then in the Google Sheet copy (data/sheet_cache.py)."""
     try:
         p = _path(kind, request)
-        if os.path.exists(p):
+        if os.path.exists(p) and time.time() - os.path.getmtime(p) < STORE_MAX_AGE_DAYS * 86400:
             with gzip.open(p, "rt", encoding="utf-8") as f:
                 return json.load(f)["rows"]
     except Exception:
         pass
     try:
         from data import sheet_cache
-        rows = sheet_cache.get(f"{kind}:{_hash(request)}")
-        if rows is not None:
-            put(kind, request, rows, to_sheet=False)
+        hit = sheet_cache.get(f"{kind}:{_hash(request)}")
+        if hit is None:
+            return None
+        rows, saved_epoch = hit
+        put(kind, request, rows, to_sheet=False)
+        try:                                          # disk copy keeps the Sheet copy's age
+            os.utime(_path(kind, request), (saved_epoch, saved_epoch))
+        except OSError:
+            pass
         return rows
     except Exception:
         return None

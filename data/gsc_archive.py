@@ -86,9 +86,9 @@ def _frame(rows, names, position=True):
     out = []
     for r in rows:
         d = dict(zip(names, r.get("keys", [])))
-        d.update(clicks=r["clicks"], impressions=r["impressions"], ctr=round(r.get("ctr", 0), 4))
+        d.update(clicks=r["clicks"], impressions=r["impressions"], ctr=r.get("ctr", 0))   # full precision
         if position:
-            d["position"] = round(r.get("position", 0), 2)
+            d["position"] = r.get("position", 0)
         out.append(d)
     return pd.DataFrame(out)
 

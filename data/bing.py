@@ -131,6 +131,13 @@ def load(kind):
         except Exception:
             old = pd.DataFrame()
     new = _LIVE[kind]() if configured() else pd.DataFrame()
+    if not old.empty and not new.empty:
+        # Dates already saved come from the Sheet only. Bing's API returns a slightly different
+        # top-100 per week on each call, so mixing live rows into saved weeks would make the
+        # same week show different numbers from one page load to the next.
+        saved = set(pd.to_datetime(old[keys[0]], errors="coerce").dropna().dt.normalize())
+        live_dates = pd.to_datetime(new[keys[0]], errors="coerce").dt.normalize()
+        new = new[~live_dates.isin(saved)]
     df = merge(old, new, keys)
     for c in df.columns:
         if c not in keys and c not in ("query", "page"):
