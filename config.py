@@ -74,7 +74,7 @@ AI_MOVE_MIN_CLICKS = 20           # page movement chart: pages with 20+ clicks i
 CORR_MIN_WEEKS = 8                # fewer full weeks than this: too little data for a correlation
 
 DATA_LAG_DAYS = 3
-DEFAULT_PRESET = "Last 3 months"
+DEFAULT_PRESET = "Last 7 days"
 DATE_PRESETS = {"Last 7 days": 7, "Last 28 days": 28, "Last 3 months": 90,
                 "Last 6 months": 180, "Last 12 months": 365, "Custom": None}
 ROLLING_WINDOW_DAYS = 28

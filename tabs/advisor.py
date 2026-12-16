@@ -80,6 +80,13 @@ def render(dates, traffic, section_filter, controls=None):
                "sections chosen in the sidebar, and suggest what to do first. Every suggestion has to cite the "
                "numbers behind it. Only aggregated analytics are sent (page paths, search queries, counts), "
                "nothing about individual visitors.")
+    with st.expander("🔧 Check the AI connection"):
+        st.caption("Shows which keys the app can see and sends a one-word test to the AI "
+                   "(uses 1 free request).")
+        if st.button("Run check", key="adv_diag"):
+            with st.spinner("Checking..."):
+                for k, v in advisor.diagnose().items():
+                    st.markdown(f"- **{k}:** {v}")
     if not advisor.configured():
         st.info("No AI is connected yet. Add **one** of these keys to the app's Secrets:\n\n"
                 "**Google Gemini (free tier):** sign in at https://aistudio.google.com → **Get API key** → "
