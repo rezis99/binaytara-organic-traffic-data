@@ -272,6 +272,36 @@ When the comparison period is from 18 May 2026 on, **Declining pages** also show
 
 API calls: 4 (GA4 pages and GSC page summary, for both periods; cached and shared with other tabs).
 
+### Bing Tab
+
+Source: Bing Webmaster Tools API (secret `bing_api_key`), merged with the copy kept in the Google Sheet (secret `data_sheet_id`, tabs `bing_daily`, `bing_queries`, `bing_pages`, `bing_crawl`). Bing keeps about 8 months; the Sheet keeps everything ever collected.
+
+- **Daily** site clicks and impressions (`GetRankAndTrafficStats`). **Bing share of search clicks** = Bing clicks ÷ (Bing clicks + Google Search Console clicks) for the same dates.
+- **Weekly** page and query rows (`GetPageStats`, `GetQueryStats`): Bing lists only its top ~50–100 pages and 100 queries per week. Each row is dated on the **last** day of its week (a Friday), so the week labelled 11 Dec covers 5–11 Dec. A week counts in a date range when its last day is inside the range.
+- **By template:** Bing page rows are grouped with the same templates as the UX tab and compared with Google clicks for the same template. Average position is weighted by impressions.
+- **Almost there on Bing:** unbranded queries with average impression position 4–15 and 30+ impressions in the range.
+- **Crawl and index** (`GetCrawlStats`): pages crawled, pages in Bing's index, 4xx/5xx per day.
+- Bing gives no device or country split. Bing visitors by device come from Clarity (traffic source "bing").
+
+### UX (Clarity) Tab
+
+Source: Microsoft Clarity Data Export API (secret `clarity_api_token`, created by a Clarity admin). The API only returns the last 1–3 days (UTC, counted back from the moment of the call), 10 calls per project per day, 1,000 rows per call. So `collector.py` saves each collection to the Google Sheet:
+
+| Sheet tab | Contents |
+|---|---|
+| `clarity_runs` | One row per collection: period (UTC), days, calls, sessions, status, hours missed before it |
+| `clarity_template_device` | Page template × device, built from **all** page rows (and template × "All devices") |
+| `clarity_url` | Pages with 5+ sessions in the collection |
+| `clarity_channel_device`, `clarity_source_device` | Channel × device, traffic source × device |
+
+**Collection schedule:** every 2 days (`CLARITY_COLLECT_EVERY_DAYS`), 4 API calls each. Each collection asks for exactly the whole days since the previous one (max 3), so periods never overlap and nothing is counted twice. If more than 3 days pass, the missing hours are lost and shown as a gap. It runs from the GitHub Actions job `.github/workflows/collect.yml` (daily, it checks if due) and, as a safety net, in a background thread whenever someone opens the dashboard (checked at most every 30 minutes).
+
+**Sample size:** collecting more often does not change the sample. The tab combines every collection whose period overlaps the chosen date range, so a 28-day range uses about 14 collections. Rates (scroll depth, active time, % of sessions with rage clicks, dead clicks, quick backs, excessive scrolling, script errors, error clicks) are averaged **weighted by sessions**. A template, device or page is flagged "worse than site average" only when (a) it has at least 200 sessions (30 for single pages), and (b) the lower end of its 95% Wilson confidence interval is above the site-wide rate. Smaller groups show "not enough data". Device gaps use the same test: the worse device's interval must lie entirely above the better device's.
+
+**Fix first:** pages with a flagged problem, sorted by Google clicks for the range (most search visitors affected first). Ended conferences are excluded. **AI assistants:** Clarity traffic sources matching ChatGPT/OpenAI, Perplexity, Copilot, Gemini, Claude, DeepSeek, You.com or Meta AI.
+
+Caveats: Clarity's time windows are UTC and rolling, so they do not line up exactly with the GA4/GSC calendar days in the sidebar. Clarity URLs are normalised the same way as GA4 paths (lowercase, no query string or trailing slash).
+
 ## Export: Full Data Download
 
 The "Generate full export" button at the bottom of the dashboard produces a single .xlsx Excel file containing up to 16 sheets. Every sheet has a metadata header in row 1 (date range, channels, generation date). Here is what each sheet contains:

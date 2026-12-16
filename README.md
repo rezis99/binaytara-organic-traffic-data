@@ -54,6 +54,15 @@ It holds event data only: never add people's names, emails or social links (this
   Google less and loads faster. Folder: env `BINAYTARA_DATA_DIR`, secret `data_dir`, or `.data_cache/`.
   Never committed (see `.gitignore`).
 
+### Bing and Microsoft Clarity (v3.4)
+Two tabs: **🅱 Bing** (Bing vs Google by page template, Bing searches, crawl/index health) and
+**🖱 UX (Clarity)** (scroll, active time and frustration signals by page template and device, with a
+"fix first" page list). History is kept in a Google Sheet shared with the service account, because
+Clarity's API only returns the last 3 days. `collector.py` fills it every 2 days (GitHub Actions
+`.github/workflows/collect.yml`, plus a background safety net in the app). Secrets:
+`bing_api_key`, `clarity_api_token`, `data_sheet_id` (Streamlit) or the same names in capitals plus
+`GCP_SERVICE_ACCOUNT_JSON` (GitHub Actions). See docs/TECHNICAL_REFERENCE.md.
+
 ### Run on your own computer
 Set `GOOGLE_APPLICATION_CREDENTIALS` to the service-account key file and, optionally,
 `BINAYTARA_DATA_DIR` to the folder for saved data, then run `run_local.bat` (instructions inside).

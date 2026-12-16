@@ -21,13 +21,28 @@ from utils import retry_on_ssl
 SCOPES = [
     "https://www.googleapis.com/auth/analytics.readonly",
     "https://www.googleapis.com/auth/webmasters.readonly",
+    "https://www.googleapis.com/auth/spreadsheets",
 ]
+
+
+def get_secret(name, default=""):
+    """A secret from Streamlit secrets (`name`), else the environment variable NAME."""
+    try:
+        v = st.secrets.get(name)
+        if v:
+            return str(v).strip()
+    except Exception:
+        pass
+    return os.environ.get(name.upper(), default).strip()
 
 
 def _service_account_info():
     try:
         return dict(st.secrets["gcp_service_account"])
     except Exception:
+        raw = os.environ.get("GCP_SERVICE_ACCOUNT_JSON", "").strip()   # GitHub Actions secret
+        if raw:
+            return json.loads(raw)
         key_file = os.environ.get("GOOGLE_APPLICATION_CREDENTIALS", "")
         if key_file and os.path.exists(key_file):
             with open(key_file, encoding="utf-8") as f:
@@ -68,4 +83,13 @@ def gsc_service():
     s = getattr(_local, "gsc", None)
     if s is None:
         s = _local.gsc = build("searchconsole", "v1", credentials=_credentials(), cache_discovery=False)
+    return s
+
+
+@retry_on_ssl(max_retries=3, delay=2.0)
+def sheets_service():
+    """Google Sheets service for the current thread (stores Bing + Clarity history)."""
+    s = getattr(_local, "sheets", None)
+    if s is None:
+        s = _local.sheets = build("sheets", "v4", credentials=_credentials(), cache_discovery=False)
     return s
