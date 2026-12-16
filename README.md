@@ -46,6 +46,18 @@ conferences that have already ended, so they are never listed as optimization op
 Rebuild it from the CMS export (`conferences_prod.csv`) when new conferences are published.
 It holds event data only: never add people's names, emails or social links (this repo is public).
 
+### Crash fix and saved data (v3.3)
+- The app crashed (`malloc(): ... corrupted`) when filters changed because every viewer and rerun
+  shared one Search Console connection, which is not thread-safe. Each thread now gets its own
+  client (`auth.py`), and GA4 uses REST instead of gRPC.
+- Answers for dates 5+ days old are saved to disk and reused (`data/store.py`), so the app calls
+  Google less and loads faster. Folder: env `BINAYTARA_DATA_DIR`, secret `data_dir`, or `.data_cache/`.
+  Never committed (see `.gitignore`).
+
+### Run on your own computer
+Set `GOOGLE_APPLICATION_CREDENTIALS` to the service-account key file and, optionally,
+`BINAYTARA_DATA_DIR` to the folder for saved data, then run `run_local.bat` (instructions inside).
+
 ### Deploy
 1. Service account with GA4 Viewer (468739074) and GSC Full (sc-domain:binaytara.org).
 2. Push to GitHub, deploy on Streamlit Community Cloud, main file: `app.py`.

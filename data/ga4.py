@@ -59,8 +59,25 @@ def _and_filters(*exprs):
     """Combine multiple FilterExpressions with AND logic."""
     return FilterExpression(and_group=FilterExpressionList(expressions=list(exprs)))
 
-@retry_on_ssl(max_retries=3, delay=2.0)
 def _run(dims, mets, start, end, dim_filter=None, limit=GA4_ROW_LIMIT):
+    """Rows for one GA4 report. Reports whose dates are final come from the
+    on-disk store when saved there; otherwise GA4 is called and, if final, saved."""
+    from data import store
+    request = {"property": _P, "dims": list(dims), "mets": list(mets), "start": str(start),
+               "end": str(end), "limit": limit,
+               "filter": FilterExpression.to_json(dim_filter) if dim_filter else None}
+    final = store.is_final(end)
+    if final:
+        rows = store.get("ga4", request)
+        if rows is not None:
+            return rows
+    rows = _run_api(dims, mets, start, end, dim_filter, limit)
+    if final:
+        store.put("ga4", request, rows)
+    return rows
+
+@retry_on_ssl(max_retries=3, delay=2.0)
+def _run_api(dims, mets, start, end, dim_filter=None, limit=GA4_ROW_LIMIT):
     client = ga4_client()
     all_rows, offset = [], 0
     while True:

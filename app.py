@@ -109,6 +109,12 @@ with st.sidebar:
         st.cache_data.clear(); st.rerun()
     st.divider()
     st.caption(f"Data as of: {safe_end} (recent {DATA_LAG_DAYS} days excluded)")
+    try:
+        from data.store import summary as _store_summary
+        _n, _mb, _ = _store_summary()
+        st.caption(f"Saved on disk: {_n:,} Google answers ({_mb:.1f} MB), reused instead of re-fetching")
+    except Exception:
+        pass
 
 # ── Lazy MTD ──────────────────────────────────────────────────────
 from utils import mtd_ranges
