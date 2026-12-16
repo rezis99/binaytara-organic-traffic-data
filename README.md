@@ -63,11 +63,19 @@ Clarity's API only returns the last 3 days. `collector.py` fills it every day (G
 `bing_api_key`, `clarity_api_token`, `data_sheet_id` (Streamlit) or the same names in capitals plus
 `GCP_SERVICE_ACCOUNT_JSON` (GitHub Actions). See docs/TECHNICAL_REFERENCE.md.
 
-### Claude advice (v3.5)
-The **🧠 Claude advice** tab sends a digest of the dashboard's numbers (for the sidebar's dates,
-channels and sections) to Claude and shows prioritized, evidence-backed actions, with follow-up
-questions. Needs the secret `anthropic_api_key`. Answers are saved to the Sheet tab
-`claude_suggestions`. The Bing tab also accepts Bing's AI Performance (Copilot citations) CSV.
+### AI advice (v3.5, v3.6)
+The **🧠 AI advice** tab sends a digest of the dashboard's numbers (for the sidebar's dates,
+channels and sections) to an AI and shows prioritized, evidence-backed actions, with follow-up
+questions. It uses **Google Gemini** (free tier, secret `gemini_api_key` from aistudio.google.com)
+or **Claude** (paid per use, secret `anthropic_api_key`); if both are set, Claude is used.
+Answers are saved to the Sheet tab `claude_suggestions`. The Bing tab also accepts Bing's AI
+Performance (Copilot citations) CSV.
+
+### Search Console archive (v3.6)
+Search Console deletes data after 16 months. Each complete month is copied into the Sheet
+(`gsc_monthly_site`, `gsc_monthly_pages`, `gsc_monthly_queries`, `gsc_monthly_countries`, plus a
+`README` tab explaining every column) so it can be analysed later outside the dashboard. The
+first run filled every month Google still had (Aug 2025 onward).
 
 ### Run on your own computer
 Set `GOOGLE_APPLICATION_CREDENTIALS` to the service-account key file and, optionally,

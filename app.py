@@ -206,7 +206,7 @@ except Exception:
 
 tab1,tab2,tab_ai,tab3,tab4,tab5,tab_bing,tab_ux,tab_claude = st.tabs([
     "📈 Overview","🔎 Search Performance","🤖 AI Search","📄 Pages","🧭 Keyword Deep Dive","💡 Opportunities",
-    "🅱 Bing","🖱 UX (Clarity)","🧠 Claude advice"])
+    "🅱 Bing","🖱 UX (Clarity)","🧠 AI advice"])
 with tab1:
     from tabs.overview import render as r1
     _run_tab(r1, dates, traffic, section_filter, controls)
