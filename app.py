@@ -204,9 +204,9 @@ try:
 except Exception:
     pass
 
-tab1,tab2,tab_ai,tab3,tab4,tab5,tab_bing,tab_ux = st.tabs([
+tab1,tab2,tab_ai,tab3,tab4,tab5,tab_bing,tab_ux,tab_claude = st.tabs([
     "📈 Overview","🔎 Search Performance","🤖 AI Search","📄 Pages","🧭 Keyword Deep Dive","💡 Opportunities",
-    "🅱 Bing","🖱 UX (Clarity)"])
+    "🅱 Bing","🖱 UX (Clarity)","🧠 Claude advice"])
 with tab1:
     from tabs.overview import render as r1
     _run_tab(r1, dates, traffic, section_filter, controls)
@@ -231,6 +231,9 @@ with tab_bing:
 with tab_ux:
     from tabs.clarity import render as r_ux
     _run_tab(r_ux, dates, traffic, section_filter, controls)
+with tab_claude:
+    from tabs.advisor import render as r_claude
+    _run_tab(r_claude, dates, traffic, section_filter, controls)
 
 # ── Export All ────────────────────────────────────────────────────
 st.divider()

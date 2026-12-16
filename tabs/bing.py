@@ -1,5 +1,5 @@
 """
-Binaytara SEO Monitor â€” Bing tab.
+Binaytara SEO Monitor — Bing tab.
 
 Bing Webmaster Tools data (live API + the Google Sheet history), grouped the same way
 as the rest of the dashboard: by page template and section, next to Google numbers
@@ -43,10 +43,58 @@ def _weekly_group(pages, by):
     return g.drop(columns="_w")
 
 
+def _ai_citations(cs, ce):
+    """Bing's AI Performance report has no API: upload its CSV export here; rows are kept in the
+    Google Sheet (tab bing_ai_citations) so the history grows with each upload."""
+    from data import sheets
+    st.caption("Bing Webmaster Tools → **AI Performance** → Download (CSV). It counts how often Copilot and "
+               "Bing's AI answers cite binaytara.org. Bing has no API for it, so upload each new export here; "
+               "rows are merged into the Google Sheet (duplicates are dropped).")
+    up = st.file_uploader("Upload the AI Performance CSV", type=["csv"], key="bing_ai_csv")
+    if up is not None and sheets.configured():
+        try:
+            new = pd.read_csv(up)
+            new.columns = [str(c).strip() for c in new.columns]
+            old = sheets.read_tab("bing_ai_citations")
+            both = pd.concat([old.astype(str), new.astype(str)], ignore_index=True) if not old.empty else new.astype(str)
+            both = both.drop_duplicates().reset_index(drop=True)
+            sheets.replace_tab("bing_ai_citations", both)
+            st.success(f"Saved: {len(new)} rows uploaded, {len(both)} rows in history.")
+        except Exception as e:
+            st.error(f"Could not read that file: {e}")
+    if not sheets.configured():
+        st.info("Needs data_sheet_id in Secrets.")
+        return
+    try:
+        h = sheets.read_tab("bing_ai_citations")
+    except Exception:
+        h = pd.DataFrame()
+    if h.empty:
+        st.caption("No citation data uploaded yet.")
+        return
+    date_col = next((c for c in h.columns if "date" in c.lower() or "day" in c.lower()), None)
+    num = [c for c in h.columns if c != date_col and pd.to_numeric(h[c], errors="coerce").notna().mean() > 0.8]
+    for c in num:
+        h[c] = pd.to_numeric(h[c], errors="coerce")
+    if date_col:
+        h[date_col] = pd.to_datetime(h[date_col], errors="coerce")
+        cur = h[(h[date_col] >= pd.Timestamp(cs)) & (h[date_col] <= pd.Timestamp(ce))]
+        if num and not cur.empty:
+            fig = go.Figure()
+            for c in num[:3]:
+                s = cur.groupby(date_col)[c].sum().reset_index()
+                fig.add_trace(go.Scatter(x=s[date_col], y=s[c], name=c))
+            fig.update_layout(height=300, hovermode="x unified", margin=dict(l=40, r=20, t=20, b=30))
+            st.plotly_chart(fig, width="stretch")
+        st.dataframe(cur if not cur.empty else h.tail(200), hide_index=True, width="stretch")
+    else:
+        st.dataframe(h.tail(200), hide_index=True, width="stretch")
+
+
 def _setup_help():
     st.info("Bing is not connected yet. Add these to the app's **Secrets** (Streamlit Cloud: "
-            "â‹® â†’ Settings â†’ Secrets):\n\n```\nbing_api_key = \"...\"\ndata_sheet_id = \"...\"\n```\n"
-            "The API key is in Bing Webmaster Tools â†’ Settings â†’ API access.")
+            "⋮ → Settings → Secrets):\n\n```\nbing_api_key = \"...\"\ndata_sheet_id = \"...\"\n```\n"
+            "The API key is in Bing Webmaster Tools → Settings → API access.")
 
 
 def render(dates, traffic, section_filter, controls=None):
@@ -74,7 +122,7 @@ def render(dates, traffic, section_filter, controls=None):
     if pd.Timestamp(cs) < first:
         st.info(f"Bing data starts on {fmt_range(first, first)}; earlier days in this range are empty.")
 
-    # â”€â”€ 1. Headline â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    # ── 1. Headline ──────────────────────────────────────────
     d_cur, d_prev = _in(daily, "date", cs, ce), _in(daily, "date", ps, pe)
     g_cur = fetch_gsc_daily_totals(cs, ce)
     g_prev = fetch_gsc_daily_totals(ps, pe) if show_cmp else pd.DataFrame()
@@ -93,15 +141,15 @@ def render(dates, traffic, section_filter, controls=None):
     m1, m2, m3, m4 = st.columns(4)
     m1.metric("Bing clicks", f"{bc:,.0f}", delta=_delta(bc, pc) if show_cmp else None)
     m2.metric("Bing impressions", f"{bi:,.0f}", delta=_delta(bi, pi) if show_cmp else None)
-    m3.metric("Bing CTR", f"{bctr:.2f}%" if bctr is not None else "â€”",
+    m3.metric("Bing CTR", f"{bctr:.2f}%" if bctr is not None else "—",
               delta=f"{bctr - pctr:+.2f} pts" if bctr is not None and pctr is not None else None)
-    m4.metric("Bing share of search clicks", f"{share:.1f}%" if share is not None else "â€”",
+    m4.metric("Bing share of search clicks", f"{share:.1f}%" if share is not None else "—",
               delta=f"{share - share_p:+.1f} pts" if share is not None and share_p is not None else None,
-              help="Bing clicks Ã· (Bing clicks + Google clicks). Google clicks from Search Console.")
+              help="Bing clicks ÷ (Bing clicks + Google clicks). Google clicks from Search Console.")
     st.caption("Bing doesn't split its data by device or country. For Bing visitors by device, see the "
                "UX (Clarity) tab, traffic source 'bing'.")
 
-    # â”€â”€ 2. Trend: Bing vs Google â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    # ── 2. Trend: Bing vs Google ─────────────────────────────
     st.divider()
     st.subheader(f"Bing vs Google clicks ({gran.lower()})")
     t = d_cur[["date", "clicks"]].rename(columns={"clicks": "bing"})
@@ -125,7 +173,7 @@ def render(dates, traffic, section_filter, controls=None):
         st.caption("Two scales: Google brings far more clicks, so its line uses the right axis. If the lines "
                    "split apart, something changed on one engine only.")
 
-    # â”€â”€ 3. Templates & sections â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    # ── 3. Templates & sections ──────────────────────────────
     st.divider()
     st.subheader("Where Bing differs from Google: by page template")
     wk_cur, wk_prev = _in(pages, "week_end", cs, ce), _in(pages, "week_end", ps, pe)
@@ -163,8 +211,8 @@ def render(dates, traffic, section_filter, controls=None):
             "ctr": "Bing CTR %", "avg_position": "Bing avg position", "clicks_prev": "Bing clicks (prev)",
             "clicks_change": "Change", "google_clicks": "Google clicks", "bing_share_pct": "Bing share %"}),
             hide_index=True, width="stretch")
-        st.caption(f"Bing weeks counted: {len(weeks)} (weeks ending {weeks[0]:%d %b} â€“ {weeks[-1]:%d %b %Y}). "
-                   "Bing lists only its top pages each week (about 50â€“100), so small templates may be missing. "
+        st.caption(f"Bing weeks counted: {len(weeks)} (weeks ending {weeks[0]:%d %b} – {weeks[-1]:%d %b %Y}). "
+                   "Bing lists only its top pages each week (about 50–100), so small templates may be missing. "
                    + (f"Site-wide Bing share is {site_share:.1f}%: a template far below that is weaker on Bing "
                       "than on Google (check Bing indexing and titles); far above means Bing likes it more."
                       if site_share is not None else ""))
@@ -179,7 +227,7 @@ def render(dates, traffic, section_filter, controls=None):
             pg = add_event_label(pg, path_col="path", col="event")
             st.dataframe(pg.sort_values("clicks", ascending=False).head(200), hide_index=True, width="stretch")
 
-    # â”€â”€ 4. Queries â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    # ── 4. Queries ───────────────────────────────────────────
     st.divider()
     st.subheader("Bing searches")
     q_cur, q_prev = _in(queries, "week_end", cs, ce), _in(queries, "week_end", ps, pe)
@@ -203,14 +251,14 @@ def render(dates, traffic, section_filter, controls=None):
             st.dataframe(qg.sort_values("clicks", ascending=False).head(50).drop(columns=["branded"]),
                          hide_index=True, width="stretch", height=380)
         with c2:
-            st.markdown("**Almost there on Bing** (position 4â€“15, unbranded)")
+            st.markdown("**Almost there on Bing** (position 4–15, unbranded)")
             sd = qg[(~qg["branded"]) & qg["avg_position"].between(4, 15) & (qg["impressions"] >= MIN_IMPR_STRIKING)]
             st.dataframe(sd.sort_values("impressions", ascending=False).head(50).drop(columns=["branded"]),
                          hide_index=True, width="stretch", height=380)
-            st.caption(f"Shown {MIN_IMPR_STRIKING}+ times, average position 4â€“15: a better title or content "
+            st.caption(f"Shown {MIN_IMPR_STRIKING}+ times, average position 4–15: a better title or content "
                        "could move these onto Bing's top 3.")
 
-    # â”€â”€ 5. Crawl & index health â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+    # ── 5. Crawl & index health ──────────────────────────────
     st.divider()
     st.subheader("Bing crawling and index")
     if crawl.empty:
@@ -223,9 +271,9 @@ def render(dates, traffic, section_filter, controls=None):
         k1, k2, k3, k4 = st.columns(4)
         k1.metric("Pages in Bing's index", f"{last.get('in_index', 0):,.0f}",
                   help=f"Latest day: {pd.Timestamp(last['date']):%d %b %Y}")
-        k2.metric("Pages crawled / day", f"{cr['crawled_pages'].mean():,.0f}" if "crawled_pages" in cr else "â€”")
-        k3.metric("4xx errors (range)", f"{cr['code4xx'].sum():,.0f}" if "code4xx" in cr else "â€”")
-        k4.metric("5xx errors (range)", f"{cr['code5xx'].sum():,.0f}" if "code5xx" in cr else "â€”")
+        k2.metric("Pages crawled / day", f"{cr['crawled_pages'].mean():,.0f}" if "crawled_pages" in cr else "—")
+        k3.metric("4xx errors (range)", f"{cr['code4xx'].sum():,.0f}" if "code4xx" in cr else "—")
+        k4.metric("5xx errors (range)", f"{cr['code5xx'].sum():,.0f}" if "code5xx" in cr else "—")
         fig = go.Figure()
         for col, name, color, dash in [("crawled_pages", "Crawled", BING_COLOR, None),
                                        ("in_index", "In index", BRAND_NAVY, "dot"),
@@ -236,10 +284,15 @@ def render(dates, traffic, section_filter, controls=None):
                           legend=dict(orientation="h", y=1.1, x=1, xanchor="right"))
         st.plotly_chart(fig, width="stretch")
         st.caption("A falling 'in index' line or rising 4xx/5xx means Bing is losing pages: check "
-                   "Bing Webmaster Tools â†’ URL inspection for examples.")
+                   "Bing Webmaster Tools → URL inspection for examples.")
 
-    # â”€â”€ Export â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-    with st.expander("â¬‡ Download Bing data"):
+    # ── 6. Copilot citations (Bing AI Performance, CSV upload) ──
+    st.divider()
+    st.subheader("Copilot / Bing AI citations")
+    _ai_citations(cs, ce)
+
+    # ── Export ───────────────────────────────────────────────
+    with st.expander("⬇ Download Bing data"):
         for name, df in [("bing_daily", d_cur), ("bing_pages_weekly", wk_cur), ("bing_queries_weekly", q_cur),
                          ("bing_crawl", crawl)]:
             if df is not None and not df.empty:
