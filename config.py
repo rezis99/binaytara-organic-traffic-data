@@ -91,6 +91,8 @@ CACHE_MAX_ENTRIES = 5  # per function; prevents filter-change memory buildup
 # data_dir, or .data_cache next to app.py. Oldest files are deleted above STORE_MAX_MB.
 STORE_FINAL_AFTER_DAYS = 5
 STORE_MAX_MB = 500
+STORE_MAX_AGE_DAYS = 7      # saved answers are re-fetched after this, so any later correction
+                            # Google makes to old data shows up within a week
 
 # ── Bing Webmaster Tools + Microsoft Clarity (stored in a Google Sheet) ──
 # Secrets (Streamlit "Secrets" box, or environment variables of the same name in

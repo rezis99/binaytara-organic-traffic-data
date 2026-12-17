@@ -77,6 +77,14 @@ Search Console deletes data after 16 months. Each complete month is copied into 
 `README` tab explaining every column) so it can be analysed later outside the dashboard. The
 first run filled every month Google still had (Aug 2025 onward).
 
+### Faster loading and a tidier Sheet (v3.7)
+- Only the open tab is computed (it used to be all nine on every page load). Default period: Last 7 days.
+- Saved Google answers are also kept in a hidden Sheet tab (`_app_cache`), so a Streamlit
+  reboot no longer starts from empty.
+- Bing history is appended (new final rows only) instead of erased and rewritten daily;
+  rewrites, when needed, write the new rows before removing old ones. Tabs are trimmed to
+  their data (empty cells count toward the Sheet's 10 million).
+
 ### Run on your own computer
 Set `GOOGLE_APPLICATION_CREDENTIALS` to the service-account key file and, optionally,
 `BINAYTARA_DATA_DIR` to the folder for saved data, then run `run_local.bat` (instructions inside).

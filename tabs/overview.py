@@ -300,9 +300,13 @@ def render(dates, traffic, section_filter, controls=None):
                         rows.append({"Query":q,"Status":status,"Clicks now":cc,"Clicks prev":pc_,
                                      "Click Δ":cc-pc_,"Impr now":ci,"Impr prev":pi_,"Impr Δ":ci-pi_,
                                      "Pos now":cp,"Pos prev":pp_})
-                    qdf = pd.DataFrame(rows).sort_values("Click Δ", ascending=True)
-                    lost = qdf[qdf["Click Δ"]<0]
-                    gained = qdf[qdf["Click Δ"]>0]
+                    # Ties are broken by impressions change, then query text, so the same data
+                    # always shows the same rows (set order is random between app restarts).
+                    qdf = pd.DataFrame(rows)
+                    lost = qdf[qdf["Click Δ"]<0].sort_values(["Click Δ","Impr Δ","Query"],
+                                                             ascending=[True,True,True], kind="mergesort")
+                    gained = qdf[qdf["Click Δ"]>0].sort_values(["Click Δ","Impr Δ","Query"],     # biggest gains first
+                                                               ascending=[False,False,True], kind="mergesort")
                     if not lost.empty:
                         st.markdown(f"**Queries that lost clicks** ({len(lost)} queries, biggest 15 shown)")
                         st.dataframe(lost.head(15).style.map(_change_style, subset=["Click Δ","Impr Δ"]),
