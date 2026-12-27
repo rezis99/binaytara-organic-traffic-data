@@ -368,6 +368,16 @@ if st.button("📥 Generate full export", width='stretch'):
                         keep |= ai_pages["ai_clicks_prev"] > 0
                     sheets["AI Pages"] = ai_pages[keep]
 
+            # Sheet: competing pages (always the last 13 full weeks, not the sidebar dates)
+            try:
+                from data.competing import fetch_competing_pages, for_display, table as _competing_table, window
+                _w = window()
+                _cp_pairs, _ = for_display(fetch_competing_pages(*_w), section_filter)
+                if not _cp_pairs.empty:
+                    sheets["Competing Pages"] = _competing_table(_cp_pairs).assign(Period=f"{_w[0]} to {_w[1]}")
+            except Exception as ex_p:
+                st.caption(f"Competing pages sheet skipped: {ex_p}")
+
             # Sheets: Bing (daily site totals + weekly pages in range)
             try:
                 from data import bing as _bing

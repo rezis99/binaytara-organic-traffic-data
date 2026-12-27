@@ -131,6 +131,14 @@ CTR_OPP_MAX_CTR = 0.02
 POSITION_BUCKETS = [("1–3 (Top 3)", 1, 3), ("4–10 (Page 1)", 4, 10),
                     ("11–20 (Page 2)", 11, 20), ("21–50", 21, 50), ("51+", 51, 1000)]
 
+# Competing pages (data/competing.py): two pages that show for the same searches
+COMPETE_WEEKS = 13              # always the last 13 full weeks, whatever the sidebar says
+COMPETE_MIN_SHARED = 5          # at least this many shared searches
+COMPETE_MIN_OVERLAP = 0.20      # ...that are at least this share of EACH page's impressions
+COMPETE_MIN_IMPRESSIONS = 300   # ...with at least this many impressions on each page
+COMPETE_MAX_WORDS = 10          # longer searches are mostly AI-style prompts
+COMPETE_ACT_CLICKS = 30         # "Act" from this many estimated lost clicks, otherwise "Watch"
+
 DECLINE_MIN_CHANGE_PCT = -0.15
 DECLINE_MIN_PREV_USERS = 20
 GROWTH_MIN_CHANGE_PCT = 0.25
