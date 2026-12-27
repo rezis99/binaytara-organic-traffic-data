@@ -266,11 +266,13 @@ API calls: 2 on-demand (current + previous period queries for the selected page)
 
 **Google AI answer opportunities:** three lists from the AI data (see the AI Search tab): cited but rarely clicked, AI-dependent, and ranks well but not cited, each with what to do. Top 30 each.
 
+**Competing pages (keyword cannibalization):** pairs of our own pages that Google shows for the same searches (`data/competing.py`). A pair is listed when the pages share 5+ searches that make up 20%+ of **each** page's impressions, with 300+ impressions each. Estimated clicks lost = for each shared search, the clicks the weaker page's impressions would have earned at the stronger page's CTR, minus the clicks it got; 30+ is "Act", less is "Watch". Left out: branded searches (and misspellings of Binaytara), searches over 10 words (mostly AI-style prompts), pages about people, PDFs, other subdomains and ended conferences. The period is always the last 13 full weeks (ending on a Sunday), not the sidebar dates. The thresholds are our own choice (`COMPETE_*` in `config.py`) and the click estimate is rough: read both pages before merging anything. Only the finished pairs are saved, so Google is asked (about 12 calls) once a week.
+
 When the comparison period is from 18 May 2026 on, **Declining pages** also shows how the page's Google clicks changed in AI answers vs regular results.
 
 **Ended conferences are left out of all these lists** (see Known Limitation 12); a note at the top says how many were hidden. Upcoming conferences, OncoBlast courses and speaker pages stay in.
 
-API calls: 4 (GA4 pages and GSC page summary, for both periods; cached and shared with other tabs).
+API calls: 4 (GA4 pages and GSC page summary, for both periods; cached and shared with other tabs). Competing pages adds about 12, once a week.
 
 ### Bing Tab
 

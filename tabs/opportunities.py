@@ -1,6 +1,7 @@
 """
 Binaytara SEO Monitor — Tab: Opportunities
-CTR candidates, striking distance, Google AI answer lists, declining pages, growing content.
+CTR candidates, striking distance, Google AI answer lists, declining pages, growing content,
+competing pages.
 Pages of conferences that have already ended are left out of every list: their
 traffic is expected to fall after the event, so they are not opportunities.
 """
@@ -51,6 +52,75 @@ def diagnose(r):
     if cp and cc is not None and cc >= cp * 0.85:
         return "Google clicks steady: the drop is from other search engines or channels"
     return "Investigate further"
+
+
+def _competing(section_filter):
+    """Section F: pairs of our own pages that compete for the same Google searches."""
+    from config import (COMPETE_ACT_CLICKS, COMPETE_MAX_WORDS, COMPETE_MIN_IMPRESSIONS,
+                        COMPETE_MIN_OVERLAP, COMPETE_MIN_SHARED, COMPETE_WEEKS)
+    from data.competing import fetch_competing_pages, for_display, table, window
+    from utils import fmt_range
+
+    start, end = window()
+    st.subheader("⚔️ Competing Pages")
+    st.caption(f"Two of our pages that Google shows for the same searches. Always the last {COMPETE_WEEKS} full "
+               f"weeks ({fmt_range(start, end)}), not the sidebar dates, because short periods have too few "
+               "searches. Google Search only.")
+    try:
+        with st.spinner("Comparing pages (about 30 seconds the first time each week)..."):
+            pairs, n_hidden = for_display(fetch_competing_pages(start, end), section_filter)
+    except Exception as e:
+        st.warning(f"Could not load competing pages: {e}. Click Refresh data to retry.")
+        return
+    if n_hidden:
+        st.caption(f"🗓 {n_hidden:,} pairs with a conference that has already ended are left out.")
+    if pairs.empty:
+        st.success("No competing pages found for these sections.")
+        return
+
+    meta = f"Binaytara SEO Monitor | Competing Pages | {start} to {end} | Overlap in %"
+    fmt = {"Page to keep (suggested)": st.column_config.TextColumn(width="large"),
+           "Competing page": st.column_config.TextColumn(width="large"),
+           "Est. clicks lost": st.column_config.NumberColumn(format="%.0f"),
+           "Overlap: page to keep": st.column_config.NumberColumn(format="%.0f%%"),
+           "Overlap: competing page": st.column_config.NumberColumn(format="%.0f%%"),
+           "What to do": st.column_config.TextColumn(width="large")}
+    for status, title, empty in [
+        ("Act", f"Act: about {COMPETE_ACT_CLICKS}+ clicks lost in {COMPETE_WEEKS} weeks", "Nothing to act on."),
+        ("Watch", "Watch: same topic, but little or nothing lost now", "Nothing to watch."),
+    ]:
+        sub = pairs[pairs["status"] == status]
+        st.markdown(f"**{title}** ({len(sub):,} pairs)")
+        if sub.empty:
+            st.success(empty)
+        else:
+            st.dataframe(table(sub).drop(columns="Status"), width='stretch', hide_index=True, column_config=fmt)
+
+    pick = st.selectbox("See the searches a pair shares", range(len(pairs)),
+                        format_func=lambda i: f"{pairs.at[i, 'keep']}  ↔  {pairs.at[i, 'other']}")
+    row = pairs.loc[pick]
+    searches = pd.DataFrame(row["searches"], columns=[
+        "Search", "Clicks: page to keep", "Clicks: competing page", "Impressions: page to keep",
+        "Impressions: competing page", "Est. clicks lost"])
+    st.dataframe(searches, width='stretch', hide_index=True, column_config={
+        "Search": st.column_config.TextColumn(width="large"),
+        "Est. clicks lost": st.column_config.NumberColumn(format="%.1f")})
+    if row["shared"] > len(searches):
+        st.caption(f"Top {len(searches)} of {row['shared']:,} shared searches, most clicks lost first.")
+    _how(f"A pair is listed when the two pages share {COMPETE_MIN_SHARED}+ searches that make up "
+         f"{COMPETE_MIN_OVERLAP*100:.0f}%+ of **each** page's impressions, with {COMPETE_MIN_IMPRESSIONS}+ "
+         "impressions each. If only one page overlaps, a broad article is touching a narrower topic, "
+         "which is fine.\n\n**Est. clicks lost** = for each shared search, the clicks the competing page "
+         "would have had at the kept page's CTR, minus the clicks it got. It is a rough estimate for "
+         "deciding what to check first, not a forecast.\n\n**Page to keep** = the one with more clicks "
+         "from the shared searches (for two listing pages, the main one). **Always read both pages before merging or redirecting**: the data "
+         "cannot tell whether readers need both. After a merge, a pair can stay listed for up to "
+         f"{COMPETE_WEEKS} weeks.\n\n**Left out:** branded searches, searches over {COMPETE_MAX_WORDS} words "
+         "(mostly AI-style prompts), pages about people (speakers, team, contributors), PDFs and ended "
+         "conferences. Google hides rare searches, so some overlap cannot be seen.",
+         "ℹ️ How competing pages are found")
+    st.download_button("📥 Export Competing Pages", data=to_excel_bytes(table(pairs), "Competing Pages", meta),
+                       file_name=make_filename("competing_pages", start, end), mime=XLSX)
 
 
 def render(dates: dict, traffic, section_filter: list, controls=None):
@@ -328,5 +398,9 @@ def render(dates: dict, traffic, section_filter: list, controls=None):
                                         "% Change": st.column_config.NumberColumn(format="%+.0f%%")})
         else:
             st.info("No pages with significant growth found for the current thresholds.")
+
+    # ── Section F: Competing Pages ───────────────────────────
+    st.divider()
+    _competing(section_filter)
 
     st.caption("GA4 verification: Reports → Engagement → Landing Page → filter the channel → sort by Users")
